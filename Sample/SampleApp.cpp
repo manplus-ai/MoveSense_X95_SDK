@@ -52,13 +52,17 @@ bool PlaneToMat(const MovesenseFrame::Plane& p, cv::Mat& out)
     if (!p.has || p.data.empty() || p.width <= 0 || p.height <= 0) {
         return false;
     }
+    if (p.format == PFormat::PF_JPEG) {
+        out = cv::imdecode(p.data, cv::IMREAD_UNCHANGED);
+        return !out.empty();
+    }
     size_t needY = (size_t)p.width * p.height;
-    if (p.data.size() >= needY * 3 / 2) {
+    if (p.format == PFormat::PF_NV21 && p.data.size() >= needY * 3 / 2) {
         cv::Mat yuv(p.height * 3 / 2, p.width, CV_8UC1, (void*)p.data.data());
         cv::cvtColor(yuv, out, cv::COLOR_YUV2BGR_NV21);
         return true;
     }
-    if (p.data.size() >= needY) {
+    if (p.format == PFormat::PF_Y8 && p.data.size() >= needY) {
         cv::Mat gray(p.height, p.width, CV_8UC1, (void*)p.data.data());
         out = gray.clone();
         return true;
@@ -68,7 +72,7 @@ bool PlaneToMat(const MovesenseFrame::Plane& p, cv::Mat& out)
 
 bool DepthToMat16(const MovesenseFrame::Plane& p, cv::Mat& out)
 {
-    if (!p.has || p.data.empty() || p.width <= 0 || p.height <= 0) {
+    if (!p.has || p.format != PFormat::PF_DEPTH16 || p.data.empty() || p.width <= 0 || p.height <= 0) {
         return false;
     }
     if (p.data.size() < (size_t)p.width * p.height * 2) {

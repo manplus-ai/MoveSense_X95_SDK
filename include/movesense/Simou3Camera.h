@@ -44,6 +44,10 @@ public:
     int getDualExposureEnabled(bool& enable);
     int setDualExposureConfig(const DualExposureConfig& config);
     int getDualExposureConfig(DualExposureConfig& config);
+    int setRgbCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg);
+    int getRgbCompression(bool& enabled, CompressionCodec& codec);
+    int setStereoCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg);
+    int getStereoCompression(bool& enabled, CompressionCodec& codec);
     int setStereoExposure(unsigned expus);
     int getStereoExposure(unsigned& expus);
 
@@ -82,6 +86,10 @@ public:
 
     int setRoi(RoiStream stream, bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2);
     int getRoi(RoiStream stream, bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2);
+    int setStereoExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2);
+    int getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2);
+    int setRgbExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2);
+    int getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2);
 
     int setStereoColorAdjust(bool enable, unsigned brightness, unsigned contrast, unsigned saturation, unsigned hue);
     int getStereoColorAdjust(bool& enable, unsigned& brightness, unsigned& contrast, unsigned& saturation, unsigned& hue);
@@ -131,11 +139,10 @@ public:
     int setChunkSize(int bytes);
 
     int setRegistrationSwitch(bool onoff);
+    int getRegistrationSwitch(bool& onoff);
 
     int SetNetworkConfig(const NetworkConfig& config);
     int GetNetworkConfig(NetworkConfig& config);
-    int getMacAddress(uint8_t mac[6]);
-    int getMacAddress(std::string& mac);
 
     int getAppVersion(std::string& version);
     int setCameraSN(const std::string& sn);

@@ -80,7 +80,8 @@ typedef enum ms_x95_stream {
     MS_X95_STREAM_SEGMENTATION = 20
 } ms_x95_stream_t;
 
-typedef enum ms_x95_format { MS_X95_FORMAT_Y8 = 0, MS_X95_FORMAT_NV21 = 1, MS_X95_FORMAT_DEPTH16 = 2 } ms_x95_format_t;
+typedef enum ms_x95_format { MS_X95_FORMAT_Y8 = 0, MS_X95_FORMAT_NV21 = 1, MS_X95_FORMAT_DEPTH16 = 2, MS_X95_FORMAT_JPEG = 4 } ms_x95_format_t;
+typedef enum ms_x95_compression_codec { MS_X95_COMPRESSION_JPEG = 1 } ms_x95_compression_codec_t;
 
 typedef enum ms_x95_exposure_phase {
     MS_X95_EXPOSURE_PHASE_UNKNOWN = 0,
@@ -136,6 +137,7 @@ typedef struct ms_x95_network_config {
     char ip[MS_X95_TEXT_MAX];
     char netmask[MS_X95_TEXT_MAX];
     char gateway[MS_X95_TEXT_MAX];
+    char mac[18];
 } ms_x95_network_config_t;
 
 typedef struct ms_x95_camera_info {
@@ -242,6 +244,10 @@ MS_X95_API int MS_X95_CALL ms_x95_camera_set_dual_exposure_enabled(ms_x95_camera
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_dual_exposure_enabled(ms_x95_camera_t* camera, int32_t* enable);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_dual_exposure_config(ms_x95_camera_t* camera, const ms_x95_dual_exposure_config_t* config);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_dual_exposure_config(ms_x95_camera_t* camera, ms_x95_dual_exposure_config_t* config);
+MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_compression(ms_x95_camera_t* camera, int32_t enabled, ms_x95_compression_codec_t codec);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_compression(ms_x95_camera_t* camera, int32_t* enabled, ms_x95_compression_codec_t* codec);
+MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_compression(ms_x95_camera_t* camera, int32_t enabled, ms_x95_compression_codec_t codec);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_stereo_compression(ms_x95_camera_t* camera, int32_t* enabled, ms_x95_compression_codec_t* codec);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_trigger_out(ms_x95_camera_t* camera, int32_t output);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_trigger_out(ms_x95_camera_t* camera, int32_t* output);
 MS_X95_API int MS_X95_CALL ms_x95_camera_trigger_frame(ms_x95_camera_t* camera);
@@ -283,6 +289,14 @@ MS_X95_API int MS_X95_CALL ms_x95_camera_set_roi(
     ms_x95_camera_t* camera, uint32_t stream, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_roi(
     ms_x95_camera_t* camera, uint32_t stream, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2);
+MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_exposure_roi(
+    ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_stereo_exposure_roi(
+    ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2);
+MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_exposure_roi(
+    ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_exposure_roi(
+    ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_color_adjust(
     ms_x95_camera_t* camera, uint32_t channel, int32_t enable, uint32_t brightness, uint32_t contrast, uint32_t saturation, uint32_t hue);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_color_adjust(
@@ -321,11 +335,10 @@ MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_downsample(ms_x95_camera_t* cam
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_downsample(ms_x95_camera_t* camera, int32_t onoff);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_chunk_size(ms_x95_camera_t* camera, int32_t bytes);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_registration_switch(ms_x95_camera_t* camera, int32_t onoff);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_registration_switch(ms_x95_camera_t* camera, int32_t* onoff);
 
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_network_config(ms_x95_camera_t* camera, const ms_x95_network_config_t* config);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_network_config(ms_x95_camera_t* camera, ms_x95_network_config_t* config);
-MS_X95_API int MS_X95_CALL ms_x95_camera_get_mac_bytes(ms_x95_camera_t* camera, uint8_t mac[6]);
-MS_X95_API int MS_X95_CALL ms_x95_camera_get_mac_string(ms_x95_camera_t* camera, char* buffer, uint32_t capacity, uint32_t* required);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_app_version(ms_x95_camera_t* camera, char* buffer, uint32_t capacity, uint32_t* required);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_serial_number(ms_x95_camera_t* camera, const char* serial_number);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_serial_number(ms_x95_camera_t* camera, char* buffer, uint32_t capacity, uint32_t* required);

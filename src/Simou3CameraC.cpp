@@ -874,6 +874,66 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_roi(
     });
 }
 
+static int GetExposureRoi(
+    ms_x95_camera_t* camera, bool rgb, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)
+{
+    if (!validCamera(camera)) {
+        return fail(MS_X95_ERR_INVALID_HANDLE, "camera handle is null");
+    }
+    if (!enable || !x1 || !y1 || !x2 || !y2) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "exposure ROI output is null");
+    }
+    return guard([&]() {
+        bool enabled = false;
+        const int result = rgb ? camera->impl.getRgbExposureRoi(enabled, *x1, *y1, *x2, *y2)
+                               : camera->impl.getStereoExposureRoi(enabled, *x1, *y1, *x2, *y2);
+        if (result > 0) {
+            *enable = enabled ? 1 : 0;
+        }
+        return result;
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_exposure_roi(
+    ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
+{
+    if (!validCamera(camera)) {
+        return fail(MS_X95_ERR_INVALID_HANDLE, "camera handle is null");
+    }
+    if (enable != 0 && enable != 1) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "invalid exposure ROI switch");
+    }
+    return guard([&]() {
+        return camera->impl.setStereoExposureRoi(enable != 0, x1, y1, x2, y2);
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_stereo_exposure_roi(
+    ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)
+{
+    return GetExposureRoi(camera, false, enable, x1, y1, x2, y2);
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_exposure_roi(
+    ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
+{
+    if (!validCamera(camera)) {
+        return fail(MS_X95_ERR_INVALID_HANDLE, "camera handle is null");
+    }
+    if (enable != 0 && enable != 1) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "invalid exposure ROI switch");
+    }
+    return guard([&]() {
+        return camera->impl.setRgbExposureRoi(enable != 0, x1, y1, x2, y2);
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_exposure_roi(
+    ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)
+{
+    return GetExposureRoi(camera, true, enable, x1, y1, x2, y2);
+}
+
 extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_color_adjust(
     ms_x95_camera_t* c, uint32_t channel, int32_t enable, uint32_t brightness, uint32_t contrast, uint32_t saturation, uint32_t hue)
 {
@@ -1270,13 +1330,86 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_registration_switch(ms_x
                           : fail(MS_X95_ERR_INVALID_HANDLE, "camera handle is null");
 }
 
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_registration_switch(ms_x95_camera_t* camera, int32_t* onoff)
+{
+    if (!validCamera(camera) || !onoff) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "registration output is null");
+    }
+    return guard([&]() {
+        bool enabled = false;
+        const int result = camera->impl.getRegistrationSwitch(enabled);
+        if (result > 0) {
+            *onoff = enabled ? 1 : 0;
+        }
+        return result;
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_compression(ms_x95_camera_t* camera, int32_t enabled,
+    ms_x95_compression_codec_t codec)
+{
+    if (!validCamera(camera) || (enabled != 0 && enabled != 1) || codec != MS_X95_COMPRESSION_JPEG) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "invalid RGB compression setting");
+    }
+    return guard([&]() { return camera->impl.setRgbCompression(enabled != 0, movesense::CompressionCodec::Jpeg); });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_compression(ms_x95_camera_t* camera, int32_t* enabled,
+    ms_x95_compression_codec_t* codec)
+{
+    if (!validCamera(camera) || !enabled || !codec) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "RGB compression output is null");
+    }
+    return guard([&]() {
+        bool current = false;
+        movesense::CompressionCodec format = movesense::CompressionCodec::Jpeg;
+        const int result = camera->impl.getRgbCompression(current, format);
+        if (result > 0) {
+            *enabled = current ? 1 : 0;
+            *codec = static_cast<ms_x95_compression_codec_t>(format);
+        }
+        return result;
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_compression(ms_x95_camera_t* camera, int32_t enabled,
+    ms_x95_compression_codec_t codec)
+{
+    if (!validCamera(camera) || (enabled != 0 && enabled != 1) || codec != MS_X95_COMPRESSION_JPEG) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "invalid stereo compression setting");
+    }
+    return guard([&]() { return camera->impl.setStereoCompression(enabled != 0, movesense::CompressionCodec::Jpeg); });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_stereo_compression(ms_x95_camera_t* camera, int32_t* enabled,
+    ms_x95_compression_codec_t* codec)
+{
+    if (!validCamera(camera) || !enabled || !codec) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "stereo compression output is null");
+    }
+    return guard([&]() {
+        bool current = false;
+        movesense::CompressionCodec format = movesense::CompressionCodec::Jpeg;
+        const int result = camera->impl.getStereoCompression(current, format);
+        if (result > 0) {
+            *enabled = current ? 1 : 0;
+            *codec = static_cast<ms_x95_compression_codec_t>(format);
+        }
+        return result;
+    });
+}
+
 extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_network_config(ms_x95_camera_t* c, const ms_x95_network_config_t* config)
 {
     if (!validCamera(c) || !config) {
         return fail(MS_X95_ERR_INVALID_ARGUMENT, "network config is null");
     }
     return guard([&]() {
-        movesense::NetworkConfig v { config->ip, config->netmask, config->gateway };
+        if (!std::memchr(config->ip, 0, sizeof(config->ip)) || !std::memchr(config->netmask, 0, sizeof(config->netmask)) ||
+            !std::memchr(config->gateway, 0, sizeof(config->gateway)) || !std::memchr(config->mac, 0, sizeof(config->mac))) {
+            return fail(MS_X95_ERR_CONFIG_INVALID, "network config contains an unterminated string");
+        }
+        movesense::NetworkConfig v { config->ip, config->netmask, config->gateway, config->mac };
         return c->impl.SetNetworkConfig(v);
     });
 }
@@ -1304,20 +1437,14 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_network_config(ms_x95_ca
             if (copy <= 0) {
                 return copy;
             }
+            copy = copyFixed(v.mac, config->mac, sizeof(config->mac));
+            if (copy <= 0) {
+                return copy;
+            }
         }
         return r;
     });
 }
-extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_mac_bytes(ms_x95_camera_t* c, uint8_t mac[6])
-{
-    if (!validCamera(c) || !mac) {
-        return fail(MS_X95_ERR_INVALID_ARGUMENT, "MAC output is null");
-    }
-    return guard([&]() {
-        return c->impl.getMacAddress(mac);
-    });
-}
-
 #define MS_TEXT_GETTER(name, method)                                                                                    \
     extern "C" MS_X95_API int MS_X95_CALL name(ms_x95_camera_t* c, char* buffer, uint32_t capacity, uint32_t* required) \
     {                                                                                                                   \
@@ -1335,7 +1462,6 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_mac_bytes(ms_x95_camera_
         });                                                                                                             \
     }
 
-MS_TEXT_GETTER(ms_x95_camera_get_mac_string, getMacAddress)
 MS_TEXT_GETTER(ms_x95_camera_get_app_version, getAppVersion)
 MS_TEXT_GETTER(ms_x95_camera_get_serial_number, getCameraSN)
 MS_TEXT_GETTER(ms_x95_camera_get_hardware_version, getHardwareVersion)

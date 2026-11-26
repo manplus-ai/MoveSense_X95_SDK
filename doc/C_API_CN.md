@@ -10,12 +10,13 @@
 
 ### 返回值
 
-除单独注明外，返回 `int` 的接口遵循以下约定。
+返回 `int` 的接口以各自的返回值说明为准。
 
 | 返回值                                       | 含义                                                        |
 | -------------------------------------------- | ----------------------------------------------------------- |
-| `> 0`                                      | 成功。具体接口返回 `MS_X95_OK`（`1`）、字节数或条目数。 |
-| `<= 0`                                     | 调用失败或当前无数据。`0` 的含义见对应接口。              |
+| `> 0`                                      | 成功，具体数值可能是 `MS_X95_OK`（`1`）、字节数或样本数。 |
+| `0`                                        | 含义见各接口说明。                                         |
+| `< 0`                                      | 失败。                                                     |
 | `-100` `MS_X95_ERR_NOT_SUPPORTED`        | 功能未支持                                                  |
 | `-101` `MS_X95_ERR_ROI_INVALID`          | ROI 参数无效                                                |
 | `-102` `MS_X95_ERR_ROI_REJECTED`         | 相机拒绝 ROI                                                |
@@ -37,7 +38,7 @@
 | `ms_x95_error_message(int code)` | 查询已定义的状态码说明           | `code` 状态码 | 库管理的字符串 |
 | `ms_x95_get_last_error(void)`    | 查询当前线程最近一次封装错误详情 | 无              | 库管理的字符串 |
 
-先按各接口的返回值约定判断结果。对于以正数表示成功的接口，正数可能是字节数或条目数，应直接按该接口的说明处理。例如曝光设置成功返回 `4`，表示收到 4 字节应答。`ms_x95_error_message()` 只识别已定义的状态码，传入 `4` 这样的字节数会得到 `"unknown error"`。
+`ms_x95_error_message()` 只识别已定义的状态码。设置曝光成功返回的 `4` 是应答字节数，应按接口说明处理。
 
 ### 超时
 
@@ -107,11 +108,11 @@ int main(void)
 | -------------------------------------------------------------------------------------------------------------------- | ---------------------- | ----------------------------------------------------- | ---------------------- |
 | `ms_x95_camera_create(const char* ip, ms_x95_camera_t** out)`                                                      | 创建相机句柄           | `ip` 相机地址，`out` 输出句柄                     | `>0` 成功            |
 | `ms_x95_camera_destroy(ms_x95_camera_t* camera)`                                                                   | 销毁相机句柄并释放通道 | `camera` 已创建的句柄或 `NULL`                    | 无                     |
-| `ms_x95_camera_is_online(ms_x95_camera_t* camera)`                                                                 | 探测句柄对应的相机地址 | `camera` 相机句柄                                   | `1` 在线，`0` 离线 |
-| `ms_x95_camera_is_online_at(ms_x95_camera_t* camera, const char* ip)`                                              | 探测指定地址           | `ip` 目标地址                                       | `1` 在线，`0` 离线 |
-| `ms_x95_camera_open_stream(ms_x95_camera_t* camera, uint32_t mode)`                                                | 打开数据通道           | `mode` 将 `MS_X95_TRANSFER_MODE_*` 掩码按位或组合 | `>0` 成功            |
-| `ms_x95_camera_close_stream(ms_x95_camera_t* camera)`                                                              | 停止接收并关闭数据通道 | `camera` 相机句柄                                   | `>0` 成功            |
-| `ms_x95_camera_open_settings(ms_x95_camera_t* camera)` / `ms_x95_camera_close_settings(ms_x95_camera_t* camera)` | 打开或关闭参数通道     | `camera` 相机句柄                                   | `>0` 成功            |
+| `ms_x95_camera_is_online(ms_x95_camera_t* camera)`                                                                 | 探测句柄对应的相机地址 | `camera` 相机句柄                                   | `1` 在线，`0` 离线，`<0` 调用失败 |
+| `ms_x95_camera_is_online_at(ms_x95_camera_t* camera, const char* ip)`                                              | 探测指定地址           | `ip` 目标地址                                       | `1` 在线，`0` 离线，`<0` 调用失败 |
+| `ms_x95_camera_open_stream(ms_x95_camera_t* camera, uint32_t mode)`                                                | 打开数据通道           | `mode` 将 `MS_X95_TRANSFER_MODE_*` 掩码按位或组合 | `1` 成功，`<0` 失败 |
+| `ms_x95_camera_close_stream(ms_x95_camera_t* camera)`                                                              | 停止接收并关闭数据通道 | `camera` 相机句柄                                   | `1` 成功，`<0` 失败 |
+| `ms_x95_camera_open_settings(ms_x95_camera_t* camera)` / `ms_x95_camera_close_settings(ms_x95_camera_t* camera)` | 打开或关闭参数通道     | `camera` 相机句柄                                   | `1` 成功，`<0` 失败 |
 
 ## 二、取图与 IMU
 
@@ -119,14 +120,14 @@ int main(void)
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------ |
 | `ms_x95_frame_create(ms_x95_frame_t** out)`                                                                                                                                     | 创建可重复使用的帧句柄   | `out` 输出帧句柄                                                                                | `>0` 成功                          |
 | `ms_x95_frame_destroy(ms_x95_frame_t* frame)`                                                                                                                                   | 释放帧句柄               | `frame` 已创建的句柄或 `NULL`                                                                 | 无                                   |
-| `ms_x95_camera_get_frame(ms_x95_camera_t* camera, ms_x95_frame_t* frame, int32_t timeout_ms)`                                                                                   | 获取一帧                 | `frame` 输出帧句柄；`timeout_ms` 为 `0` 时立即返回，正值为等待毫秒数，负值等待到有帧或关流  | `1` 取到帧，`0` 无帧             |
+| `ms_x95_camera_get_frame(ms_x95_camera_t* camera, ms_x95_frame_t* frame, int32_t timeout_ms)`                                                                                   | 获取一帧                 | `frame` 输出帧句柄；`timeout_ms` 为 `0` 时立即返回，正值为等待毫秒数，负值等待到有帧或关流  | `1` 取到帧，`0` 未取到帧，`<0` 调用失败 |
 | `ms_x95_frame_get_plane_info(const ms_x95_frame_t* frame, uint32_t stream, ms_x95_plane_info_t* info)`                                                                          | 读取图像流信息           | `stream` 为 `MS_X95_STREAM_*`，`info` 输出尺寸、格式、PTS、字节数及状态                     | `>0` 成功                          |
 | `ms_x95_frame_copy_plane(const ms_x95_frame_t* frame, uint32_t stream, void* buffer, uint32_t capacity, uint32_t* written)`                                                     | 复制一路图像到应用缓冲区 | `stream` 图像流，`buffer` 目标缓冲区，`capacity` 和 `written` 均以字节计                  | `1` 成功，缓冲区不足返回 `-112`  |
 | `ms_x95_frame_get_detections(const ms_x95_frame_t* frame, ms_x95_detection_box_t* detections, uint32_t capacity, uint32_t* count, int32_t* coord_width, int32_t* coord_height)` | 复制 SEG 检测框          | `detections` 输出数组，`capacity` 为条数，另输出 `count`、`coord_width`、`coord_height` | `>0` 成功，缓冲区不足返回 `-112` |
 | `ms_x95_camera_get_stats(ms_x95_camera_t* camera, ms_x95_stats_t* stats)`                                                                                                       | 读取接收统计             | `stats` 输出结构体                                                                              | `>0` 成功                          |
 | `ms_x95_camera_set_drop_degraded_frame(ms_x95_camera_t* camera, int32_t onoff)`                                                                                                 | 设置是否丢弃不完整帧     | `onoff` 非零时丢弃                                                                              | `>0` 成功                          |
-| `ms_x95_camera_get_imu(ms_x95_camera_t* camera, ms_x95_imu_t* samples, uint32_t capacity, uint32_t* count)`                                                                     | 读取原始 IMU 样本        | `samples` 输出数组，`capacity` 为样本容量，`count` 输出读取数量                             | `>0` 为样本数，`0` 为无数据      |
-| `ms_x95_camera_align_time_to_host(ms_x95_camera_t* camera)`                                                                                                                     | 与主机对时               | `camera` 相机句柄                                                                               | `>0` 成功                          |
+| `ms_x95_camera_get_imu(ms_x95_camera_t* camera, ms_x95_imu_t* samples, uint32_t capacity, uint32_t* count)`                                                                     | 读取原始 IMU 样本        | `samples` 输出数组，`capacity` 为样本容量，`count` 输出读取数量                             | `>0` 实际样本数，`0` 未取到样本，`<0` 失败 |
+| `ms_x95_camera_align_time_to_host(ms_x95_camera_t* camera)`                                                                                                                     | 与主机对时               | `camera` 相机句柄                                                                               | `1` 成功，`<0` 失败 |
 | `ms_x95_camera_get_depth_unit_mm(ms_x95_camera_t* camera, double* unit_mm)`                                                                                                     | 通过参数通道读取深度单位 | `unit_mm` 单位为毫米/计数                                                                       | `>0` 成功                          |
 
 复制前检查 `info.has`。`ms_x95_frame_get_plane_info` 只读取尺寸、格式、PTS 等信息；`ms_x95_frame_copy_plane` 才把指定流的图像字节复制到调用方提供的数组或缓冲区。缓冲区由调用方分配、复用和释放，`capacity` 是容量，成功时 `written` 是实际复制的字节数。图像存在但缓冲区过小时，返回 `-112`，`written` 给出所需字节数。
@@ -197,13 +198,11 @@ int main(void)
 
 曝光时间以微秒（µs）为单位，范围为 1～65535。增益用 128～2048 的编码值表示，128 对应 1 倍增益。高档的曝光时间和曝光时间乘增益的乘积都须大于低档。两档曝光过于接近时，相机可能无法区分高低曝光帧。
 
-SDK 设置的高低曝光开关和档位在相机本次运行期间有效。相机重启时从配置文件重新读取。
-
 | 接口                                                                             | 说明               | 参数                                                                                                                            | 返回值     |
 | -------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | `ms_x95_frame_get_exposure_phase(const ms_x95_frame_t* frame, int32_t* phase)` | 读取整帧的曝光档位 | `phase` 输出 `MS_X95_EXPOSURE_PHASE_UNKNOWN`（0）、`MS_X95_EXPOSURE_PHASE_LOW`（1）或 `MS_X95_EXPOSURE_PHASE_HIGH`（2） | `1` 成功 |
 
-首次开流时，如需高低曝光过滤，由调用方显式设置或回读触发模式和高低曝光开关。同一相机句柄重连数据通道时，SDK 在接收第一帧前重新回读相机状态。确认自动触发和高低曝光都已开启后，才过滤档位未知的帧。回读失败时，`ms_x95_camera_open_stream` 返回失败。相机明确返回不支持高低曝光时，按普通模式开流。取图成功后读取档位。
+取图成功后读取档位。
 
 纯 RGB 流没有双目亮暗标签。启用过滤时，`ms_x95_camera_get_frame` 的 `timeout_ms` 为正数就会等到超时并返回 `0`。
 
@@ -270,6 +269,20 @@ SDK 设置的高低曝光开关和档位在相机本次运行期间有效。相�
 | `ms_x95_camera_set_stereo_downsample(ms_x95_camera_t* camera, int32_t onoff)`                                                                  | 设置双目降采样开关 | `onoff` 为 `0` 关闭、`1` 开启        | `>0` 成功 |
 | `ms_x95_camera_set_chunk_size(ms_x95_camera_t* camera, int32_t bytes)`                                                                         | 设置数据分块大小   | `bytes` 每个分块的字节数                 | `>0` 成功 |
 | `ms_x95_camera_set_registration_switch(ms_x95_camera_t* camera, int32_t onoff)`                                                                | 设置配准开关       | `onoff` 为 `0` 关闭、`1` 开启        | `>0` 成功 |
+| `ms_x95_camera_get_registration_switch(ms_x95_camera_t* camera, int32_t* onoff)` | 读取相机当前的深度配准开关 | `onoff` 输出 `0` 或 `1` | `>0` 成功 |
+
+### 9.1 图像压缩
+
+先打开参数通道。双目与 RGB 的开关相互独立，出厂默认均为关闭。需要原始图像时，在开流前关闭对应通道的压缩。设置在当前相机进程内生效，重启后重新加载相机配置。
+
+| 接口 | 说明 | 参数 | 返回值 |
+| --- | --- | --- | --- |
+| `ms_x95_camera_set_rgb_compression(ms_x95_camera_t* camera, int32_t enabled, ms_x95_compression_codec_t codec)` | 设置 RGB 压缩 | `1` 开启，`0` 关闭 | `>0` 成功 |
+| `ms_x95_camera_get_rgb_compression(ms_x95_camera_t* camera, int32_t* enabled, ms_x95_compression_codec_t* codec)` | 读取 RGB 压缩 | 输出配置的开关和格式 | `>0` 成功 |
+| `ms_x95_camera_set_stereo_compression(ms_x95_camera_t* camera, int32_t enabled, ms_x95_compression_codec_t codec)` | 设置双目压缩 | `1` 开启，`0` 关闭 | `>0` 成功 |
+| `ms_x95_camera_get_stereo_compression(ms_x95_camera_t* camera, int32_t* enabled, ms_x95_compression_codec_t* codec)` | 读取双目压缩 | 输出配置的开关和格式 | `>0` 成功 |
+
+目前支持 `MS_X95_COMPRESSION_JPEG`。
 
 ## 十、ROI
 
@@ -278,6 +291,17 @@ SDK 设置的高低曝光开关和档位在相机本次运行期间有效。相�
 | `ms_x95_camera_set_roi(ms_x95_camera_t* camera, uint32_t stream, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)` / `ms_x95_camera_get_roi(ms_x95_camera_t* camera, uint32_t stream, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | 设置或读取指定流的 ROI | `stream` 图像流、`enable` 开关、`x1`、`y1`、`x2`、`y2` ROI 坐标 | `>0` 成功 |
 
 > ROI 适用于左目、右目和 RGB 的原始流与矫正流。SEG 检测框坐标以完整图像为基准。
+
+### 10.1 自动曝光测光区域
+
+| 接口 | 功能 | 返回值 |
+| --- | --- | --- |
+| `ms_x95_camera_set_stereo_exposure_roi(ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)` | 设置双目测光矩形，取右目主 ISP | `>0` 成功 |
+| `ms_x95_camera_get_stereo_exposure_roi(ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | 读取双目测光矩形 | `>0` 成功 |
+| `ms_x95_camera_set_rgb_exposure_roi(ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)` | 设置 RGB 测光矩形 | `>0` 成功 |
+| `ms_x95_camera_get_rgb_exposure_roi(ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | 读取 RGB 测光矩形 | `>0` 成功 |
+
+测光区域在自动曝光时生效。
 
 ## 十一、DOE 投射器
 
@@ -291,11 +315,9 @@ SDK 设置的高低曝光开关和档位在相机本次运行期间有效。相�
 
 | 接口名称                                                                                                                                                                                              | 功能                       | 参数含义                                                                   | 返回值      |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------- | ----------- |
-| `ms_x95_camera_set_network_config(ms_x95_camera_t* camera, const ms_x95_network_config_t* config)` / `ms_x95_camera_get_network_config(ms_x95_camera_t* camera, ms_x95_network_config_t* config)` | 整组设置或读取网络配置     | `config` 内各字符串以 `\0` 结尾，包含 `ip`、`netmask`、`gateway` | `>0` 成功 |
-| `ms_x95_camera_get_mac_bytes(ms_x95_camera_t* camera, uint8_t mac[6])`                                                                                                                              | 读取当前 MAC 地址的 6 字节 | `mac` 输出数组，长度为 6 字节                                            | `>0` 成功 |
-| `ms_x95_camera_get_mac_string(ms_x95_camera_t* camera, char* buffer, uint32_t capacity, uint32_t* required)`                                                                                        | 读取当前 MAC 地址字符串    | `buffer`、`capacity`、`required`，见第四节                           | `>0` 成功 |
+| `ms_x95_camera_set_network_config(ms_x95_camera_t* camera, const ms_x95_network_config_t* config)` / `ms_x95_camera_get_network_config(ms_x95_camera_t* camera, ms_x95_network_config_t* config)` | 整组设置或读取 IP、掩码、网关和 MAC | `config` 中的 `ip`、`netmask`、`gateway` 和 `mac` 均以 `\0` 结尾 | `>0` 成功 |
 
-C 接口沿用 SDK 的网络校验和持久化规则。修改 IP 可能断开当前连接，使用新地址重连后读取配置确认。
+写入超时或断开后，使用配置的 IP 重连并回读确认。
 
 ## 十三、相机发现
 

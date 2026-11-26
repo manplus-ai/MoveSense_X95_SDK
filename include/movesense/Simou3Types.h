@@ -34,6 +34,7 @@ struct NetworkConfig {
     std::string ip;
     std::string netmask;
     std::string gateway;
+    std::string mac;
 };
 
 struct CameraInfo {
@@ -56,7 +57,8 @@ struct NetworkInterface {
     NetworkInterface() : name(""), ip(""), netmask(""), broadcast("") {}
 };
 
-enum class PFormat : uint8_t { PF_Y8 = 0, PF_NV21 = 1, PF_DEPTH16 = 2 };
+enum class PFormat : uint8_t { PF_Y8 = 0, PF_NV21 = 1, PF_DEPTH16 = 2, PF_JPEG = 4 };
+enum class CompressionCodec : uint8_t { Jpeg = 1 };
 enum class RoiStream : uint32_t { LeftRaw = 0, RightRaw = 1, RgbRaw = 2, LeftRect = 3, RightRect = 4, RgbRect = 5 };
 
 enum class IspChannel : uint32_t { Stereo = 0, Rgb = 1 };

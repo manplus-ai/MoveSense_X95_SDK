@@ -1,6 +1,6 @@
 # MoveSense X95 SDK
 
-> **状态:0.6.1 — 早期版本。** API **尚不稳定**,1.0 之前预计会有破坏性变更。
+> **状态:0.6.2 — 早期版本。** API **尚不稳定**,1.0 之前预计会有破坏性变更。
 
 用于 MoveSense X95 系列相机的跨平台（Linux / Windows）C++ SDK，提供图像、深度和原始 IMU 数据读取，以及相机参数、标定参数、设备信息和网络配置接口。RGB 接口适用于具备 RGB 镜头的机型。
 
@@ -56,7 +56,7 @@ sudo make install          # 默认装到 /usr/local
 
 ```
 include/movesense/*.h                         公开头文件
-lib/libMoveSense_X95_SDK.so(.0.6)(.0.6.1)     动态库
+lib/libMoveSense_X95_SDK.so(.0.6)(.0.6.2)     动态库
 lib/cmake/MoveSense_X95_SDK/*.cmake           package config(供 find_package)
 ```
 
@@ -88,10 +88,10 @@ target_link_libraries(your_app PRIVATE MoveSense::X95_SDK)
 
 使用自定义安装路径时，设置 `-DCMAKE_PREFIX_PATH=<安装前缀>`。
 
-| 语言 | 头文件 | 示例 |
-| --- | --- | --- |
-| C++ | `<movesense/Simou3Camera.h>` | [连续取 10 帧深度图](doc/API_CN.md#调用顺序) |
-| C | `<movesense/Simou3CameraC.h>` | [连续取 10 帧深度图](doc/C_API_CN.md#调用顺序) |
+| 语言 | 头文件                          | 示例                                          |
+| ---- | ------------------------------- | --------------------------------------------- |
+| C++  | `<movesense/Simou3Camera.h>`  | [连续取 10 帧深度图](doc/API_CN.md#调用顺序)   |
+| C    | `<movesense/Simou3CameraC.h>` | [连续取 10 帧深度图](doc/C_API_CN.md#调用顺序) |
 
 直接使用 `win_build.bat` 的产物时，把 `include/` 加入头文件搜索路径，
 链接与应用位数和构建配置匹配的 `.lib`，并把对应 DLL 放在可执行文件旁。

@@ -53,7 +53,7 @@ Sample 1          # 直接用模式 1(仍扫描选相机)
 
 ## 图像格式
 
-相机出 **NV21**(YVU_SEMIPLANAR_420),显示用 `COLOR_YUV2BGR_NV21` 解码。深度 U16,每个计数代表的毫米数用 `getDepthUnitMm` 读取(默认 1 mm)。SEG 为 YDR1 检测结果(magic `0x31524459`)。
+示例按每路的 `Plane::format` 显示。`PF_JPEG` 用 `cv::imdecode` 解码，`PF_NV21` 用 `COLOR_YUV2BGR_NV21` 转色，`PF_Y8` 直接显示。深度 U16，每个计数代表的毫米数用 `getDepthUnitMm` 读取（默认 1 mm）。SEG 为 YDR1 检测结果（magic `0x31524459`）。
 
 ## 编译
 
