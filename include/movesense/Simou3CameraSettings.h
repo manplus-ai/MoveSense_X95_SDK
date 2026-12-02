@@ -31,6 +31,10 @@ public:
     int getDualExposureEnabled(bool& enable);
     int setDualExposureConfig(const DualExposureConfig& config);
     int getDualExposureConfig(DualExposureConfig& config);
+    int setRgbCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg);
+    int getRgbCompression(bool& enabled, CompressionCodec& codec);
+    int setStereoCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg);
+    int getStereoCompression(bool& enabled, CompressionCodec& codec);
 
     int setStereoExposure(unsigned expus);
     int getStereoExposure(unsigned& expus);
@@ -69,6 +73,10 @@ public:
     int getDOEPower(unsigned& power);
     int setRoi(unsigned stream, bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2);
     int getRoi(unsigned stream, bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2);
+    int setStereoExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2);
+    int getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2);
+    int setRgbExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2);
+    int getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2);
 
     int setColorAdjust(IspChannel channel, bool enable, unsigned brightness, unsigned contrast, unsigned saturation, unsigned hue);
     int getColorAdjust(IspChannel channel, bool& enable, unsigned& brightness, unsigned& contrast, unsigned& saturation, unsigned& hue);
@@ -102,11 +110,10 @@ public:
     int setChunkSize(int bytes);
 
     int setRegistrationSwitch(bool onoff);
+    int getRegistrationSwitch(bool& onoff);
 
     int SetNetworkConfig(const NetworkConfig& config);
     int GetNetworkConfig(NetworkConfig& config);
-    int getMacAddress(uint8_t mac[6]);
-    int getMacAddress(std::string& mac);
     int getAppVersion(std::string& app);
     int setCameraSN(const std::string& sn);
     int getCameraSN(std::string& sn);
@@ -124,7 +131,11 @@ private:
         unsigned short setCommand, unsigned short getCommand, unsigned char* data, int length, int prefixBytes, const calib::ImuCalibration* imu);
     int GetCalibrationData(unsigned short command, unsigned char* data, int length, int prefixBytes, calib::ImuCalibration* imu);
     int ExchangeParameter(unsigned short command, unsigned char* data, unsigned short length);
-    int ExchangeDualExposure(unsigned short command, int32_t (&data)[6]);
+    int SetCompression(unsigned short command, bool enabled, CompressionCodec codec);
+    int GetCompression(unsigned short command, bool& enabled, CompressionCodec& codec);
+    int ExchangeStatusWords(unsigned short command, int32_t (&data)[6]);
+    int SetExposureRoi(unsigned short command, bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2);
+    int GetExposureRoi(unsigned short command, bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2);
     int ReadTextParameter(unsigned short command, std::string& value);
     Simou3Net mSock;
     int sendCmd(unsigned short cmdType, unsigned short len, const void* data);

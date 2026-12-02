@@ -6,12 +6,13 @@ This document covers the interfaces declared in the public header `include/moves
 
 ### Return values
 
-Unless stated otherwise, every interface returning `int` follows the same convention:
+For interfaces that return `int`, check the result as documented for each interface.
 
 | Return value | Meaning |
 | --- | --- |
-| `> 0` | Success (the value is the byte count transferred; it carries no other meaning) |
-| `<= 0` | Failure (0 or negative means connection closed, timeout, or rejected by the peer) |
+| `> 0` | Success. The value may be a status, byte count, or sample count. |
+| `0` | See the interface description. |
+| `< 0` | Failure |
 | `-100` `SIMOU3_ERR_NOT_SUPPORTED` | Interface not supported yet |
 | `-101` `SIMOU3_ERR_ROI_INVALID` | Invalid ROI arguments (rejected by local SDK validation) |
 | `-102` `SIMOU3_ERR_ROI_REJECTED` | ROI rejected by the camera (echoed value differs from the request) |
@@ -22,8 +23,6 @@ Unless stated otherwise, every interface returning `int` follows the same conven
 | `-107` `SIMOU3_ERR_INFO_UNAVAILABLE` | The camera has no such information |
 | `-108` `SIMOU3_ERR_CONFIG_BUSY` | The camera is changing its network; retry later |
 | `-109` `SIMOU3_ERR_CONFIG_APPLY_FAILED` | Applying the network configuration failed |
-
-Test for success with `ret > 0`, not with `ret == 0`.
 
 ### Timeouts
 
@@ -85,21 +84,21 @@ A **passive P-type unit** has no RGB camera: `setRGB*` has no effect on the hard
 | `Simou3Camera(std::string ip)` | Construct a camera object | `ip` camera address, default `192.168.1.70` | — |
 | `isCameraOnline()` | Probe whether the camera is online | none | `true` if online |
 | `isCameraOnline(std::string ip)` | Probe whether the camera at a given address is online | `ip` target address | `true` if online |
-| `openCamera(int mode)` | Open the data stream and start receiving | `mode` subscription mask, OR-ed from the mask macros in `transfer_mode_def.h`, e.g. `TRANSFER_MODE_L_RECTIFIED \| TRANSFER_MODE_DEPTH` (same as `(1u << TRANSFER_MODE_*_BIT)`; the `*_BIT` macros are kept) | `>0` success |
-| `closeCamera()` | Close the data stream | none | `>0` success |
-| `openCameraSettings()` | Open the control channel (port 5002) | none | `>0` success |
-| `closeCameraSettings()` | Close the control channel | none | `>0` success |
+| `openCamera(int mode)` | Open the data stream and start receiving | `mode` subscription mask, OR-ed from the mask macros in `transfer_mode_def.h`, e.g. `TRANSFER_MODE_L_RECTIFIED \| TRANSFER_MODE_DEPTH` (same as `(1u << TRANSFER_MODE_*_BIT)`; the `*_BIT` macros are kept) | `1` on success, `-1` on failure |
+| `closeCamera()` | Close the data stream | none | `1` on success |
+| `openCameraSettings()` | Open the control channel (port 5002) | none | `1` on success, `-1` on failure |
+| `closeCameraSettings()` | Close the control channel | none | `0` on success |
 
 ## 2. Frames and IMU
 
 | Interface | Function | Parameters | Returns |
 | --- | --- | --- | --- |
-| `getFrame(MovesenseFrame& out)` | Fetch one frame (non-blocking; returns `false` at once when there is no new frame) | `out` output frame | `true` if a frame was received |
-| `getFrame(MovesenseFrame& out, int timeoutMs)` | Fetch one frame (explicit timeout) | `out` output frame; `timeoutMs` timeout in ms, `0` does not wait, `<0` waits until a frame arrives or the stream is closed | `true` if a frame was received |
+| `getFrame(MovesenseFrame& out)` | Fetch one frame (non-blocking) | `out` output frame | `true` if a frame was received, `false` otherwise |
+| `getFrame(MovesenseFrame& out, int timeoutMs)` | Fetch one frame (explicit timeout) | `out` output frame; `timeoutMs` timeout in ms, `0` does not wait, `<0` waits until a frame arrives or the stream is closed | `true` if a frame was received, `false` otherwise |
 | `getStats()` | Read receive statistics | none | `Simou3Stats` struct |
 | `setDropDegradedFrame(bool onoff)` | Set whether incomplete frames are discarded | `onoff` `true` drops partial frames | none |
-| `getIMU(std::vector<Imu>& out, int num)` | Fetch IMU samples | `out` output vector; `num` max samples, default 200; the SDK keeps only the latest 200 samples, so a slow reader loses the oldest | `>0` number of samples |
-| `alignTimeToHost()` | Align the camera clock to the host | none | `>0` success |
+| `getIMU(std::vector<Imu>& out, int num)` | Fetch IMU samples | `out` output vector; `num` max samples, default 200; the SDK keeps only the latest 200 samples, so a slow reader loses the oldest | `>0` sample count, `0` no samples read, `-1` receiver not running |
+| `alignTimeToHost()` | Align the camera clock to the host | none | `1` on success, `-1` on failure |
 
 ### 2.1 Imu Structure
 
@@ -112,8 +111,6 @@ A **passive P-type unit** has no RGB camera: `setRGB*` has no effect on the hard
 | `temp` | `int16_t` | Raw temperature count |
 | `timestampUs` | `uint64_t` | IMU sample timestamp in µs |
 
-`getIMU` appends the samples retrieved by the current call to `out`; clear old samples before reusing the same vector. A return value of `0` means no samples are currently available; a negative value means streaming has not started or the read failed.
-
 ### 2.2 Converting Raw Six-Axis Values to SI Units
 
 The current X95 IMU configuration uses an accelerometer range of ±16 g and a gyroscope range of ±2000 °/s, with sensitivities of 2048 LSB/g and 16.4 LSB/(°/s), respectively. Using standard gravity `g0 = 9.80665 m/s²`, convert as follows:
@@ -124,7 +121,7 @@ w_measured = (π / (180.0 · 16.4)) · [gx, gy, gz]ᵀ
 timestamp_s = 1e-6 · timestampUs
 ```
 
-`a_measured` is in m/s², `w_measured` is in rad/s, and `timestamp_s` is in s. If the IMU range changes, use the sensitivity for that range.
+`a_measured` is in m/s², `w_measured` is in rad/s, and `timestamp_s` is in s.
 
 These converted measurements have not yet been corrected using IMU intrinsics. The accelerometer measures specific force; its magnitude at rest is normally close to gravitational acceleration, and gravity has not been removed. To correct these measurements using calibration parameters, see Section 5.2 of [Calibration Parameters](CALIBRATION_EN.md). The SDK does not automatically apply calibration parameters to the raw six-axis values returned by `getIMU`.
 
@@ -140,7 +137,7 @@ These converted measurements have not yet been corrected using IMU intrinsics. T
 
 > Switching the trigger mode discards frames the camera has not sent yet.
 >
-> In soft trigger mode the camera produces no frames on its own: after each successful `triggerFrame()`, fetch the resulting frame with `getFrame` (`frameCnt()` advances by 1).
+> In soft trigger mode, fetch the corresponding frame with `getFrame` after each successful `triggerFrame()` call.
 > Two `triggerFrame()` calls must be at least one frame period apart, i.e. `1000 / fps` ms (40 ms at 25 fps), so in soft trigger mode `setFrameRate` sets the highest allowed trigger rate.
 >
 > `triggerFrame()` returns `-104` when: the camera is not in soft trigger mode; less than one frame period has passed since the last successful trigger; or the camera is not streaming yet (before the first `openCamera`).
@@ -159,7 +156,6 @@ These converted measurements have not yet been corrected using IMU intrinsics. T
 | getAppVersion(std::string& version) | Read LocalApp version | >0 success |
 | GetKernelVersion(std::string& version) | Read running Linux kernel version | >0 success |
 | GetCameraLibVersion(std::string& version) | Read libMoveSenseCamera.so version | >0 success |
-| getMacAddress(std::string& mac) | Read current eth0 MAC, read-only | >0 success |
 | getHardwareVersion(std::string& hardware) | Read production hardware version | >0 success, -107 unavailable |
 | getProductModelVersion(std::string& product) | Read production product model | >0 success, -107 unavailable |
 | getCameraSN(std::string& sn) | Read complete serial number | >0 success |
@@ -197,11 +193,7 @@ SN accepts 1 to 63 ASCII letters, digits, underscores or hyphens without truncat
 
 Exposure times range from 1 to 65535 µs. Gain codes range from 128 to 2048, with 128 representing 1× gain. The high preset must have a longer exposure time and a greater product of exposure time and gain than the low preset. The camera may be unable to distinguish the two phases when the exposure times are too close.
 
-The switch and presets set through the SDK apply for the current camera run. On restart, the camera reloads them from its configuration file.
-
 `MovesenseFrame::exposurePhase()` returns the exposure phase of the completed frame. The values are `DualExposurePhase::Unknown`, `Low` and `High`. Read the phase after a successful frame fetch.
-
-To enable dual-exposure filtering on the first stream, explicitly set or read the trigger mode and dual-exposure switch. When the same camera object reconnects, the SDK reads the current camera state before receiving the first frame. It filters unknown-phase frames once it confirms both automatic triggering and enabled dual exposure. If the read fails, `openCamera` returns an error. If the camera reports that dual exposure is unsupported, the SDK opens a normal stream.
 
 RGB-only streams carry no stereo exposure phase. With filtering enabled, `getFrame` with a positive timeout waits until the timeout and returns `false`.
 
@@ -275,6 +267,20 @@ See [Calibration Parameters](CALIBRATION_EN.md) for the calibration interfaces, 
 | `setStereoDownsample(bool onoff)` | Toggle stereo downsampling | `onoff` `true` enables | `>0` success |
 | `setChunkSize(int bytes)` | Set the TCP chunk size | `bytes` clamped to `[1024, 262144]` | `>0` success |
 | `setRegistrationSwitch(bool onoff)` | Toggle depth-to-color registration | `onoff` `true` enables registration | `>0` success |
+| `getRegistrationSwitch(bool& onoff)` | Read the camera's current depth registration switch | Writes the switch state to `onoff` | `>0` success |
+
+### 9.1 Image compression
+
+Open the settings channel first. Stereo and RGB compression can be enabled independently, and both are off by factory default. For raw images, disable compression on the relevant channel before starting the stream. Changes take effect in the running camera process. The camera reloads its configuration on restart.
+
+| Method | Description | Parameters | Return value |
+| --- | --- | --- | --- |
+| `setRgbCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg)` | Set RGB compression | `true` enables it, `false` disables it | `>0` success |
+| `getRgbCompression(bool& enabled, CompressionCodec& codec)` | Read RGB compression | Outputs the configured switch and codec | `>0` success |
+| `setStereoCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg)` | Set stereo compression | `true` enables it, `false` disables it | `>0` success |
+| `getStereoCompression(bool& enabled, CompressionCodec& codec)` | Read stereo compression | Outputs the configured switch and codec | `>0` success |
+
+The SDK supports `CompressionCodec::Jpeg`.
 
 ## 10. ROI
 
@@ -286,6 +292,17 @@ See [Calibration Parameters](CALIBRATION_EN.md) for the calibration interfaces, 
 > Depth does not support ROI.
 > Detection boxes (SEG) use full-image coordinates.
 
+### 10.1 Auto-exposure metering region
+
+| Interface | Function | Returns |
+| --- | --- | --- |
+| `setStereoExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)` | Set the stereo metering region using the right master ISP | `>0` on success |
+| `getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)` | Read the stereo metering region | `>0` on success |
+| `setRgbExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)` | Set the RGB metering region | `>0` on success |
+| `getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)` | Read the RGB metering region | `>0` on success |
+
+The metering region takes effect in auto-exposure mode.
+
 ## 11. DOE projector
 
 | Interface | Function | Parameters | Returns |
@@ -293,19 +310,14 @@ See [Calibration Parameters](CALIBRATION_EN.md) for the calibration interfaces, 
 | `setDOEPower(unsigned power)` | Set the DOE power | `power` in `[0,255]`, values above are treated as `255`; `0` turns it off, otherwise every 32 is one step, 8 steps in total, and a higher step opens more channels | `>0` success |
 | `getDOEPower(unsigned& power)` | Read the DOE power | `power` output, the last value set in `[0,255]` | `>0` success |
 
-> A passive P-type unit has no DOE and ignores the request.
+> A passive P-type unit has no DOE.
 
 ## 12. Network configuration
 
 | API | Function | Return |
 | --- | --- | --- |
-| GetNetworkConfig(NetworkConfig& config) | Read current eth0 IPv4 address, mask and gateway | >0 success |
-| SetNetworkConfig(const NetworkConfig& config) | Validate, persist and dynamically apply the complete group | >0 accepted and saved |
-| getMacAddress(uint8_t mac[6]) / getMacAddress(std::string& mac) | Read current MAC | >0 success |
-
-NetworkConfig has string fields ip, netmask and gateway. Submit all three. Only static IPv4 is supported. Masks must be contiguous; network, broadcast, loopback and multicast host addresses are rejected. A nonzero gateway must be a valid host in the same subnet and differ from the camera IP; 0.0.0.0 removes the default gateway. DHCP, DNS and MAC writes are not exposed.
-
-A successful return indicates that the request was accepted. Applying a new network address may disconnect the existing session. Reconnect using the new IP and call GetNetworkConfig to confirm the current configuration.
+| GetNetworkConfig(NetworkConfig& config) | Read current eth0 IPv4 address, mask, gateway and MAC | >0 success |
+| SetNetworkConfig(const NetworkConfig& config) | Validate, save and apply the network configuration in one request | >0 accepted and saved |
 
 Errors: -105 invalid input, -106 storage failure, -107 unavailable information, -108 configuration busy. Connection errors retain the <=0 convention. A timeout or disconnection is not proof of application; verify at the new address.
 
@@ -329,5 +341,3 @@ Errors: -105 invalid input, -106 storage failure, -107 unavailable information, 
 | --- | --- | --- | --- |
 | `simou3_get_version(int* major, int* minor, int* patch)` | Read the SDK version numbers | three outputs; any of them may be `nullptr` | none |
 | `simou3_get_version_string()` | Read the SDK version string | none | Version string of the linked SDK |
-
-Both are free functions in the `movesense` namespace, not members of `Simou3Camera`.

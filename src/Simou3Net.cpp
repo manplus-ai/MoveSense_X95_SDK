@@ -416,9 +416,13 @@ std::vector<NetworkInterface> Simou3Net::enumInterfaces()
                     if (pUnicast->Address.lpSockaddr->sa_family == AF_INET) {
                         NetworkInterface netif;
 
-                        char name[256];
-                        wcstombs(name, pCurrAddresses->FriendlyName, sizeof(name));
-                        netif.name = name;
+                        char name[256] = {};
+                        if (pCurrAddresses->FriendlyName &&
+                            WideCharToMultiByte(CP_UTF8, 0, pCurrAddresses->FriendlyName, -1, name, static_cast<int>(sizeof(name)), nullptr, nullptr) > 0) {
+                            netif.name = name;
+                        } else if (pCurrAddresses->AdapterName) {
+                            netif.name = pCurrAddresses->AdapterName;
+                        }
 
                         sockaddr_in* sa_in = reinterpret_cast<sockaddr_in*>(pUnicast->Address.lpSockaddr);
                         char ipStr[INET_ADDRSTRLEN];

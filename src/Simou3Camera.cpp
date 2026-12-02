@@ -6,15 +6,9 @@
 #include "Simou3Internal.h"
 #include "Simou3Log.h"
 
-#include <chrono>
 #include <cstring>
 
 namespace movesense {
-
-static int64_t nowWallUs()
-{
-    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 
 bool Simou3Camera::isCameraOnline()
 {
@@ -174,6 +168,26 @@ int Simou3Camera::getDualExposureConfig(DualExposureConfig& config)
     return mSimou3CameraSettings.getDualExposureConfig(config);
 }
 
+int Simou3Camera::setRgbCompression(bool enabled, CompressionCodec codec)
+{
+    return mSimou3CameraSettings.setRgbCompression(enabled, codec);
+}
+
+int Simou3Camera::getRgbCompression(bool& enabled, CompressionCodec& codec)
+{
+    return mSimou3CameraSettings.getRgbCompression(enabled, codec);
+}
+
+int Simou3Camera::setStereoCompression(bool enabled, CompressionCodec codec)
+{
+    return mSimou3CameraSettings.setStereoCompression(enabled, codec);
+}
+
+int Simou3Camera::getStereoCompression(bool& enabled, CompressionCodec& codec)
+{
+    return mSimou3CameraSettings.getStereoCompression(enabled, codec);
+}
+
 int Simou3Camera::setTriggerOut(int out)
 {
     return mSimou3CameraSettings.setTriggerOut(out);
@@ -322,6 +336,27 @@ int Simou3Camera::getRoi(RoiStream stream, bool& enable, unsigned& x1, unsigned&
 {
     return mSimou3CameraSettings.getRoi(static_cast<unsigned>(stream), enable, x1, y1, x2, y2);
 }
+
+int Simou3Camera::setStereoExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)
+{
+    return mSimou3CameraSettings.setStereoExposureRoi(enable, x1, y1, x2, y2);
+}
+
+int Simou3Camera::getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)
+{
+    return mSimou3CameraSettings.getStereoExposureRoi(enable, x1, y1, x2, y2);
+}
+
+int Simou3Camera::setRgbExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)
+{
+    return mSimou3CameraSettings.setRgbExposureRoi(enable, x1, y1, x2, y2);
+}
+
+int Simou3Camera::getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)
+{
+    return mSimou3CameraSettings.getRgbExposureRoi(enable, x1, y1, x2, y2);
+}
+
 
 int Simou3Camera::getStereoColorAdjust(bool& enable, unsigned& brightness, unsigned& contrast, unsigned& saturation, unsigned& hue)
 {
@@ -621,6 +656,11 @@ int Simou3Camera::setRegistrationSwitch(bool onoff)
     return mSimou3CameraSettings.setRegistrationSwitch(onoff);
 }
 
+int Simou3Camera::getRegistrationSwitch(bool& onoff)
+{
+    return mSimou3CameraSettings.getRegistrationSwitch(onoff);
+}
+
 int Simou3Camera::SetNetworkConfig(const NetworkConfig& config)
 {
     return mSimou3CameraSettings.SetNetworkConfig(config);
@@ -629,16 +669,6 @@ int Simou3Camera::SetNetworkConfig(const NetworkConfig& config)
 int Simou3Camera::GetNetworkConfig(NetworkConfig& config)
 {
     return mSimou3CameraSettings.GetNetworkConfig(config);
-}
-
-int Simou3Camera::getMacAddress(uint8_t mac[6])
-{
-    return mSimou3CameraSettings.getMacAddress(mac);
-}
-
-int Simou3Camera::getMacAddress(std::string& mac)
-{
-    return mSimou3CameraSettings.getMacAddress(mac);
 }
 
 int Simou3Camera::getCameraSN(std::string& sn)
@@ -742,63 +772,6 @@ void Simou3Camera::setDropDegradedFrame(bool onoff)
 int Simou3Camera::getIMU(std::vector<Imu>& out, int num)
 {
     return mSimou3CameraTransfer.getIMU(out, num);
-}
-
-int Simou3Camera::alignTimeToHost()
-{
-    Simou3Net net;
-    if (!net.openUdp(50)) {
-        simou3_log("alignTimeToHost: open udp failed");
-        return -1;
-    }
-
-    const int kProbes = 16;
-    const int kPort = 5000;
-    bool got = false;
-    int64_t bestDelay = 0, bestOffset = 0;
-
-    for (int i = 0; i < kProbes; i++) {
-        unsigned char req[16] = { 0 };
-        uint32_t magic = 0x53335453;
-        memcpy(req, &magic, 4);
-        memcpy(req + 4, &i, 4);
-
-        int64_t t1 = nowWallUs();
-        if (net.sendTo(mIp, kPort, req, sizeof(req)) <= 0) {
-            continue;
-        }
-        unsigned char rep[16];
-        int r = net.recvFrom(rep, sizeof(rep));
-        int64_t t4 = nowWallUs();
-        if (r < 16) {
-            continue;
-        }
-
-        uint64_t t2 = 0, t3 = 0;
-        memcpy(&t2, rep, 8);
-        memcpy(&t3, rep + 8, 8);
-
-        int64_t delay = (t4 - t1) - static_cast<int64_t>(t3 - t2);
-        int64_t theta = (static_cast<int64_t>(t2 - t1) + static_cast<int64_t>(t3 - t4)) / 2;
-        int64_t offset = -theta;
-
-        if (!got || delay < bestDelay) {
-            got = true;
-            bestDelay = delay;
-            bestOffset = offset;
-        }
-    }
-
-    net.closeSock();
-
-    if (!got) {
-        simou3_log("alignTimeToHost: no valid reply from camera");
-        return -1;
-    }
-
-    mSimou3CameraTransfer.setPtsOffset(bestOffset);
-    simou3_log("alignTimeToHost: offset=" + std::to_string(bestOffset) + "us (min delay=" + std::to_string(bestDelay) + "us)");
-    return 1;
 }
 
 } // namespace movesense

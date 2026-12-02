@@ -18,8 +18,8 @@
 
 #define CMD_TYPE_SET_IP 0x0009
 #define CMD_TYPE_GET_IP 0x000A
-
 #define CMD_TYPE_GET_MAC 0x000C
+
 
 #define CMD_TYPE_GET_APP_VERSION 0x0010
 
@@ -104,6 +104,7 @@
 #define CMD_TYPE_GET_DOE_POWER 0x5002
 
 #define CMD_TYPE_SET_REGISTRATION_SWITCH 0x7002
+#define CMD_TYPE_GET_REGISTRATION_SWITCH 0x7007
 
 namespace movesense {
 
@@ -276,7 +277,7 @@ int Simou3CameraSettings::getDepthUnitMm(double& unitMm)
     return result;
 }
 
-int Simou3CameraSettings::ExchangeDualExposure(unsigned short command, int32_t (&data)[6])
+int Simou3CameraSettings::ExchangeStatusWords(unsigned short command, int32_t (&data)[6])
 {
     const unsigned short length = sizeof(data);
     int result = sendCmd(command, length, data);
@@ -296,13 +297,13 @@ int Simou3CameraSettings::ExchangeDualExposure(unsigned short command, int32_t (
 int Simou3CameraSettings::setDualExposureEnabled(bool enable)
 {
     int32_t data[6] = { 0, enable ? 1 : 0 };
-    return ExchangeDualExposure(CMD_TYPE_SET_DUAL_EXPOSURE_ENABLED, data);
+    return ExchangeStatusWords(CMD_TYPE_SET_DUAL_EXPOSURE_ENABLED, data);
 }
 
 int Simou3CameraSettings::getDualExposureEnabled(bool& enable)
 {
     int32_t data[6] = {};
-    const int result = ExchangeDualExposure(CMD_TYPE_GET_DUAL_EXPOSURE_ENABLED, data);
+    const int result = ExchangeStatusWords(CMD_TYPE_GET_DUAL_EXPOSURE_ENABLED, data);
     if (result > 0) {
         if (data[1] != 0 && data[1] != 1) {
             return SIMOU3_ERR_INFO_UNAVAILABLE;
@@ -327,13 +328,13 @@ int Simou3CameraSettings::setDualExposureConfig(const DualExposureConfig& config
 
     int32_t data[6] = { 0, config.highReference ? 1 : 0, static_cast<int32_t>(config.highExposureUs), static_cast<int32_t>(config.highGain),
         static_cast<int32_t>(config.lowExposureUs), static_cast<int32_t>(config.lowGain) };
-    return ExchangeDualExposure(CMD_TYPE_SET_DUAL_EXPOSURE_CONFIG, data);
+    return ExchangeStatusWords(CMD_TYPE_SET_DUAL_EXPOSURE_CONFIG, data);
 }
 
 int Simou3CameraSettings::getDualExposureConfig(DualExposureConfig& config)
 {
     int32_t data[6] = {};
-    const int result = ExchangeDualExposure(CMD_TYPE_GET_DUAL_EXPOSURE_CONFIG, data);
+    const int result = ExchangeStatusWords(CMD_TYPE_GET_DUAL_EXPOSURE_CONFIG, data);
     if (result <= 0) {
         return result;
     }
@@ -350,6 +351,54 @@ int Simou3CameraSettings::getDualExposureConfig(DualExposureConfig& config)
 
     config = current;
     return result;
+}
+
+static constexpr unsigned short kSetRgbCompression = 0x2077;
+static constexpr unsigned short kGetRgbCompression = 0x2078;
+static constexpr unsigned short kSetStereoCompression = 0x2079;
+static constexpr unsigned short kGetStereoCompression = 0x207A;
+
+int Simou3CameraSettings::SetCompression(unsigned short command, bool enabled, CompressionCodec codec)
+{
+    if (codec != CompressionCodec::Jpeg) {
+        return SIMOU3_ERR_CONFIG_INVALID;
+    }
+    uint32_t data[3] = {0, enabled ? 1u : 0u, static_cast<uint32_t>(codec)};
+    return ExchangeParameter(command, reinterpret_cast<unsigned char*>(data), sizeof(data));
+}
+
+int Simou3CameraSettings::GetCompression(unsigned short command, bool& enabled, CompressionCodec& codec)
+{
+    uint32_t data[3] = {};
+    const int result = ExchangeParameter(command, reinterpret_cast<unsigned char*>(data), sizeof(data));
+    if (result > 0) {
+        if (data[1] > 1 || data[2] != static_cast<uint32_t>(CompressionCodec::Jpeg)) {
+            return SIMOU3_ERR_CONFIG_INVALID;
+        }
+        enabled = data[1] != 0;
+        codec = CompressionCodec::Jpeg;
+    }
+    return result;
+}
+
+int Simou3CameraSettings::setRgbCompression(bool enabled, CompressionCodec codec)
+{
+    return SetCompression(kSetRgbCompression, enabled, codec);
+}
+
+int Simou3CameraSettings::getRgbCompression(bool& enabled, CompressionCodec& codec)
+{
+    return GetCompression(kGetRgbCompression, enabled, codec);
+}
+
+int Simou3CameraSettings::setStereoCompression(bool enabled, CompressionCodec codec)
+{
+    return SetCompression(kSetStereoCompression, enabled, codec);
+}
+
+int Simou3CameraSettings::getStereoCompression(bool& enabled, CompressionCodec& codec)
+{
+    return GetCompression(kGetStereoCompression, enabled, codec);
 }
 
 int Simou3CameraSettings::setTriggerOut(int out)
@@ -859,6 +908,67 @@ int Simou3CameraSettings::getRoi(unsigned stream, bool& enable, unsigned& x1, un
     return ret;
 }
 
+static constexpr unsigned short kSetStereoExposureRoi = 0x207B;
+static constexpr unsigned short kGetStereoExposureRoi = 0x207C;
+static constexpr unsigned short kSetRgbExposureRoi = 0x207D;
+static constexpr unsigned short kGetRgbExposureRoi = 0x207E;
+
+int Simou3CameraSettings::SetExposureRoi(unsigned short command, bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)
+{
+    int32_t data[6] = {};
+    if (enable) {
+        if (x1 >= x2 || y1 >= y2 || x2 > INT32_MAX || y2 > INT32_MAX) {
+            return SIMOU3_ERR_CONFIG_INVALID;
+        }
+        data[1] = 1;
+        data[2] = static_cast<int32_t>(x1);
+        data[3] = static_cast<int32_t>(y1);
+        data[4] = static_cast<int32_t>(x2);
+        data[5] = static_cast<int32_t>(y2);
+    }
+    return ExchangeStatusWords(command, data);
+}
+
+int Simou3CameraSettings::GetExposureRoi(unsigned short command, bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)
+{
+    int32_t data[6] = {};
+    const int result = ExchangeStatusWords(command, data);
+    if (result <= 0) {
+        return result;
+    }
+    if ((data[1] != 0 && data[1] != 1) || (data[1] == 1 && (data[2] < 0 || data[3] < 0 || data[2] >= data[4] || data[3] >= data[5]))) {
+        return SIMOU3_ERR_CONFIG_INVALID;
+    }
+
+    enable = data[1] == 1;
+    x1 = enable ? static_cast<unsigned>(data[2]) : 0;
+    y1 = enable ? static_cast<unsigned>(data[3]) : 0;
+    x2 = enable ? static_cast<unsigned>(data[4]) : 0;
+    y2 = enable ? static_cast<unsigned>(data[5]) : 0;
+    return result;
+}
+
+int Simou3CameraSettings::setStereoExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)
+{
+    return SetExposureRoi(kSetStereoExposureRoi, enable, x1, y1, x2, y2);
+}
+
+int Simou3CameraSettings::getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)
+{
+    return GetExposureRoi(kGetStereoExposureRoi, enable, x1, y1, x2, y2);
+}
+
+int Simou3CameraSettings::setRgbExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)
+{
+    return SetExposureRoi(kSetRgbExposureRoi, enable, x1, y1, x2, y2);
+}
+
+int Simou3CameraSettings::getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)
+{
+    return GetExposureRoi(kGetRgbExposureRoi, enable, x1, y1, x2, y2);
+}
+
+
 int Simou3CameraSettings::getColorAdjust(
     IspChannel channel, bool& enable, unsigned& brightness, unsigned& contrast, unsigned& saturation, unsigned& hue)
 {
@@ -1311,6 +1421,9 @@ int Simou3CameraSettings::ExchangeParameter(unsigned short command, unsigned cha
     }
     int32_t status = 0;
     memcpy(&status, data, 4);
+    if (status == 0 && (command == CMD_TYPE_GET_MAC || (command >= kSetRgbCompression && command <= kGetStereoCompression))) {
+        return SIMOU3_ERR_NOT_SUPPORTED;
+    }
     return status == 1 ? result : (status < 0 ? status : -1);
 }
 
@@ -1375,6 +1488,43 @@ int Simou3CameraSettings::GetCameraLibVersion(std::string& version)
     return ReadTextParameter(0x001B, version);
 }
 
+static constexpr unsigned short kNetworkBytes = 16;
+static constexpr unsigned short kNetworkMacBytes = 6;
+static constexpr unsigned short kNetworkWithMacBytes = kNetworkBytes + kNetworkMacBytes;
+
+static int MacHexDigit(char value)
+{
+    if (value >= '0' && value <= '9') {
+        return value - '0';
+    }
+    if (value >= 'A' && value <= 'F') {
+        return value - 'A' + 10;
+    }
+    if (value >= 'a' && value <= 'f') {
+        return value - 'a' + 10;
+    }
+    return -1;
+}
+
+static bool ParseNetworkMac(const std::string& text, unsigned char* mac)
+{
+    if (text.size() != 17) {
+        return false;
+    }
+    bool nonzero = false;
+    for (size_t index = 0; index < 6; ++index) {
+        const size_t offset = index * 3;
+        const int high = MacHexDigit(text[offset]);
+        const int low = MacHexDigit(text[offset + 1]);
+        if (high < 0 || low < 0 || (index < 5 && text[offset + 2] != ':')) {
+            return false;
+        }
+        mac[index] = static_cast<unsigned char>((high << 4) | low);
+        nonzero = nonzero || mac[index] != 0;
+    }
+    return nonzero && (mac[0] & 1u) == 0;
+}
+
 int Simou3CameraSettings::SetNetworkConfig(const NetworkConfig& config)
 {
     uint32_t addresses[3] = {};
@@ -1394,15 +1544,21 @@ int Simou3CameraSettings::SetNetworkConfig(const NetworkConfig& config)
         (gateway != 0 && (!validHost(gateway) || (gateway & mask) != (ip & mask) || gateway == ip))) {
         return SIMOU3_ERR_CONFIG_INVALID;
     }
-    unsigned char data[16] = {};
+    unsigned char data[kNetworkWithMacBytes] = {};
     memcpy(data + 4, addresses, sizeof(addresses));
+    if (config.mac.empty()) {
+        return ExchangeParameter(CMD_TYPE_SET_IP, data, kNetworkBytes);
+    }
+    if (!ParseNetworkMac(config.mac, data + kNetworkBytes)) {
+        return SIMOU3_ERR_CONFIG_INVALID;
+    }
     return ExchangeParameter(CMD_TYPE_SET_IP, data, sizeof(data));
 }
 
 int Simou3CameraSettings::GetNetworkConfig(NetworkConfig& config)
 {
-    unsigned char data[16] = {};
-    int result = ExchangeParameter(CMD_TYPE_GET_IP, data, sizeof(data));
+    unsigned char data[kNetworkBytes] = {};
+    const int result = ExchangeParameter(CMD_TYPE_GET_IP, data, sizeof(data));
     if (result <= 0) {
         return result;
     }
@@ -1413,32 +1569,23 @@ int Simou3CameraSettings::GetNetworkConfig(NetworkConfig& config)
         !inet_ntop(AF_INET, data + 12, gateway, sizeof(gateway))) {
         return -1;
     }
+    unsigned char macReply[4 + kNetworkMacBytes] = {};
+    const int macResult = ExchangeParameter(CMD_TYPE_GET_MAC, macReply, sizeof(macReply));
+    if (macResult <= 0 && macResult != SIMOU3_ERR_NOT_SUPPORTED && macResult != SIMOU3_ERR_INFO_UNAVAILABLE) {
+        return macResult;
+    }
+
     config.ip = ip;
     config.netmask = mask;
     config.gateway = gateway;
-    return result;
-}
-
-int Simou3CameraSettings::getMacAddress(uint8_t mac[6])
-{
-    unsigned char data[10] = {};
-    int result = ExchangeParameter(CMD_TYPE_GET_MAC, data, sizeof(data));
-    if (result > 0) {
-        memcpy(mac, data + 4, 6);
+    config.mac.clear();
+    if (macResult > 0) {
+        const unsigned char* mac = macReply + 4;
+        char text[18];
+        snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        config.mac = text;
+        return kNetworkWithMacBytes;
     }
-    return result;
-}
-
-int Simou3CameraSettings::getMacAddress(std::string& mac)
-{
-    uint8_t data[6] = {};
-    int result = getMacAddress(data);
-    if (result <= 0) {
-        return result;
-    }
-    char text[18];
-    snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x", data[0], data[1], data[2], data[3], data[4], data[5]);
-    mac = text;
     return result;
 }
 
@@ -1453,6 +1600,27 @@ int Simou3CameraSettings::setRegistrationSwitch(bool onoff)
     }
     ret = mSock.recvBlock(&onoffLocal, cmdLen);
     return ret;
+}
+
+int Simou3CameraSettings::getRegistrationSwitch(bool& onoff)
+{
+    int32_t response[2] = {};
+    const int sent = sendGetCmd(CMD_TYPE_GET_REGISTRATION_SWITCH, sizeof(response));
+    if (sent <= 0) {
+        return sent;
+    }
+    const int received = mSock.recvBlock(response, sizeof(response));
+    if (received != sizeof(response)) {
+        return received <= 0 ? received : -1;
+    }
+    if (response[0] == 0) {
+        return SIMOU3_ERR_NOT_SUPPORTED;
+    }
+    if (response[0] != 1 || (response[1] != 0 && response[1] != 1)) {
+        return response[0] < 0 ? response[0] : SIMOU3_ERR_CONFIG_INVALID;
+    }
+    onoff = response[1] != 0;
+    return received;
 }
 
 int Simou3CameraSettings::sendGetCmd(unsigned short cmdType, unsigned short len)

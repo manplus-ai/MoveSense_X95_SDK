@@ -10,12 +10,13 @@ This document covers the interfaces declared in the public header `include/moves
 
 ### Return values
 
-Unless stated otherwise, interfaces returning `int` use these conventions.
+For interfaces that return `int`, check the result as documented for each interface.
 
 | Return value | Meaning |
 | --- | --- |
-| `> 0` | Success. The interface may return `MS_X95_OK` (`1`), a byte count, or an item count. |
-| `<= 0` | The call failed or no data was available. See each interface for its `0` case. |
+| `> 0` | Success. The value may be `MS_X95_OK` (`1`), a byte count, or a sample count. |
+| `0` | See the interface description. |
+| `< 0` | Failure |
 | `-100` `MS_X95_ERR_NOT_SUPPORTED` | Feature unsupported |
 | `-101` `MS_X95_ERR_ROI_INVALID` | Invalid ROI arguments |
 | `-102` `MS_X95_ERR_ROI_REJECTED` | ROI rejected by the camera |
@@ -37,7 +38,7 @@ Unless stated otherwise, interfaces returning `int` use these conventions.
 | `ms_x95_error_message(int code)` | Describe a defined status code | `code` status code | Library-owned string |
 | `ms_x95_get_last_error(void)` | Read the last detailed adapter error on this thread | None | Library-owned string |
 
-Check the return value using the rules for the specific interface. When a positive value indicates success, use it as described for that interface. It may be a byte or item count. For example, an exposure setter returns `4` after receiving a four-byte reply. `ms_x95_error_message()` recognizes defined status codes. Passing a byte count such as `4` returns `"unknown error"`.
+`ms_x95_error_message()` recognizes only defined status codes. An exposure setter that returns `4` succeeded and received a four-byte reply.
 
 ### Timeouts
 
@@ -106,11 +107,11 @@ The data channel (TCP 5001) and the settings channel (TCP 5002) can be used inde
 | --- | --- | --- | --- |
 | `ms_x95_camera_create(const char* ip, ms_x95_camera_t** out)` | Create a camera handle | `ip` camera address; `out` receives the handle | `>0` on success |
 | `ms_x95_camera_destroy(ms_x95_camera_t* camera)` | Destroy a camera handle and release its channels | `camera` acquired handle or `NULL` | None |
-| `ms_x95_camera_is_online(ms_x95_camera_t* camera)` | Probe the handle’s camera address | `camera` camera handle | `1` online, `0` offline |
-| `ms_x95_camera_is_online_at(ms_x95_camera_t* camera, const char* ip)` | Probe a specified address | `ip` target address | `1` online, `0` offline |
-| `ms_x95_camera_open_stream(ms_x95_camera_t* camera, uint32_t mode)` | Open the data channel | `mode` bitwise OR of `MS_X95_TRANSFER_MODE_*` masks | `>0` on success |
-| `ms_x95_camera_close_stream(ms_x95_camera_t* camera)` | Stop receiving and close the data channel | `camera` camera handle | `>0` on success |
-| `ms_x95_camera_open_settings(ms_x95_camera_t* camera)` / `ms_x95_camera_close_settings(ms_x95_camera_t* camera)` | Open or close the settings channel | `camera` camera handle | `>0` on success |
+| `ms_x95_camera_is_online(ms_x95_camera_t* camera)` | Probe the handle’s camera address | `camera` camera handle | `1` online, `0` offline, `<0` on error |
+| `ms_x95_camera_is_online_at(ms_x95_camera_t* camera, const char* ip)` | Probe a specified address | `ip` target address | `1` online, `0` offline, `<0` on error |
+| `ms_x95_camera_open_stream(ms_x95_camera_t* camera, uint32_t mode)` | Open the data channel | `mode` bitwise OR of `MS_X95_TRANSFER_MODE_*` masks | `1` on success, `<0` on failure |
+| `ms_x95_camera_close_stream(ms_x95_camera_t* camera)` | Stop receiving and close the data channel | `camera` camera handle | `1` on success, `<0` on failure |
+| `ms_x95_camera_open_settings(ms_x95_camera_t* camera)` / `ms_x95_camera_close_settings(ms_x95_camera_t* camera)` | Open or close the settings channel | `camera` camera handle | `1` on success, `<0` on failure |
 
 ## 2. Frames and IMU
 
@@ -118,14 +119,14 @@ The data channel (TCP 5001) and the settings channel (TCP 5002) can be used inde
 | --- | --- | --- | --- |
 | `ms_x95_frame_create(ms_x95_frame_t** out)` | Allocate a reusable frame handle | `out` receives the handle | `>0` on success |
 | `ms_x95_frame_destroy(ms_x95_frame_t* frame)` | Release a frame handle | `frame` acquired handle or `NULL` | None |
-| `ms_x95_camera_get_frame(ms_x95_camera_t* camera, ms_x95_frame_t* frame, int32_t timeout_ms)` | Fetch one frame | `frame` output handle; `timeout_ms` is `0` to poll, positive for a bounded wait in ms, or negative to wait until a frame arrives or the stream closes | `1` frame received, `0` no frame |
+| `ms_x95_camera_get_frame(ms_x95_camera_t* camera, ms_x95_frame_t* frame, int32_t timeout_ms)` | Fetch one frame | `frame` output handle; `timeout_ms` is `0` to poll, positive for a bounded wait in ms, or negative to wait until a frame arrives or the stream closes | `1` frame received, `0` no frame, `<0` on error |
 | `ms_x95_frame_get_plane_info(const ms_x95_frame_t* frame, uint32_t stream, ms_x95_plane_info_t* info)` | Read stream metadata | `stream` is an `MS_X95_STREAM_*` value; `info` receives dimensions, format, PTS, byte counts and status | `>0` on success |
 | `ms_x95_frame_copy_plane(const ms_x95_frame_t* frame, uint32_t stream, void* buffer, uint32_t capacity, uint32_t* written)` | Copy one plane to an application buffer | `stream` plane; `buffer` destination; `capacity` and `written` in bytes | `1` on success or `-112` if the buffer is too small |
 | `ms_x95_frame_get_detections(const ms_x95_frame_t* frame, ms_x95_detection_box_t* detections, uint32_t capacity, uint32_t* count, int32_t* coord_width, int32_t* coord_height)` | Copy SEG detections | `detections`, `capacity` in entries, output `count`, `coord_width`, `coord_height` | `>0` on success or `-112` if the buffer is too small |
 | `ms_x95_camera_get_stats(ms_x95_camera_t* camera, ms_x95_stats_t* stats)` | Read receive statistics | `stats` output structure | `>0` on success |
 | `ms_x95_camera_set_drop_degraded_frame(ms_x95_camera_t* camera, int32_t onoff)` | Set whether incomplete frames are discarded | `onoff` nonzero to discard | `>0` on success |
-| `ms_x95_camera_get_imu(ms_x95_camera_t* camera, ms_x95_imu_t* samples, uint32_t capacity, uint32_t* count)` | Read raw IMU samples | `samples` destination array, `capacity` in samples, `count` receives the number copied | `>0` sample count, `0` no samples |
-| `ms_x95_camera_align_time_to_host(ms_x95_camera_t* camera)` | Align the camera clock to the host | `camera` camera handle | `>0` on success |
+| `ms_x95_camera_get_imu(ms_x95_camera_t* camera, ms_x95_imu_t* samples, uint32_t capacity, uint32_t* count)` | Read raw IMU samples | `samples` destination array, `capacity` in samples, `count` receives the number copied | `>0` sample count, `0` no samples read, `<0` on failure |
+| `ms_x95_camera_align_time_to_host(ms_x95_camera_t* camera)` | Align the camera clock to the host | `camera` camera handle | `1` on success, `<0` on failure |
 | `ms_x95_camera_get_depth_unit_mm(ms_x95_camera_t* camera, double* unit_mm)` | Read millimeters per depth count through the settings channel | `unit_mm` output in mm/count | `>0` on success |
 
 Check `info.has` before copying. `ms_x95_frame_get_plane_info` only reads metadata such as dimensions, format, and PTS. `ms_x95_frame_copy_plane` copies the selected stream's image bytes into an application-provided array or buffer. The application allocates, reuses, and releases this buffer. `capacity` is its byte capacity, and `written` is the number of bytes copied on success. On `-112`, `written` holds the required byte count for a present plane.
@@ -196,13 +197,11 @@ String outputs use a caller-owned `buffer` and `capacity` in bytes. Pass `requir
 
 Exposure times range from 1 to 65535 µs. Gain codes range from 128 to 2048, with 128 representing 1× gain. The high preset must have a longer exposure time and a greater product of exposure time and gain than the low preset. The camera may be unable to distinguish the two phases when the exposure times are too close.
 
-The switch and presets set through the SDK apply for the current camera run. On restart, the camera reloads them from its configuration file.
-
 | API | Description | Parameters | Return value |
 | --- | ----------- | ---------- | ------------ |
 | `ms_x95_frame_get_exposure_phase(const ms_x95_frame_t* frame, int32_t* phase)` | Read the exposure phase of the completed frame | `phase` receives `MS_X95_EXPOSURE_PHASE_UNKNOWN` (0), `MS_X95_EXPOSURE_PHASE_LOW` (1), or `MS_X95_EXPOSURE_PHASE_HIGH` (2) | `1` on success |
 
-To enable dual-exposure filtering on the first stream, explicitly set or read the trigger mode and dual-exposure switch. When the same camera handle reconnects, the SDK reads the current camera state before receiving the first frame. It filters unknown-phase frames once it confirms both automatic triggering and enabled dual exposure. If the read fails, `ms_x95_camera_open_stream` returns an error. If the camera reports that dual exposure is unsupported, the SDK opens a normal stream. Read the phase after a successful frame fetch.
+Read the phase after a successful frame fetch.
 
 RGB-only streams carry no stereo exposure phase. With filtering enabled, `ms_x95_camera_get_frame` with a positive `timeout_ms` waits until the timeout and returns `0`.
 
@@ -270,6 +269,20 @@ Basic structured setters write geometry only and may invalidate the matching IMU
 | `ms_x95_camera_set_stereo_downsample(ms_x95_camera_t* camera, int32_t onoff)` | Toggle stereo downsampling | `onoff` `0` off, `1` on | `>0` on success |
 | `ms_x95_camera_set_chunk_size(ms_x95_camera_t* camera, int32_t bytes)` | Set data chunk size | `bytes` bytes per chunk | `>0` on success |
 | `ms_x95_camera_set_registration_switch(ms_x95_camera_t* camera, int32_t onoff)` | Toggle registration | `onoff` `0` off, `1` on | `>0` on success |
+| `ms_x95_camera_get_registration_switch(ms_x95_camera_t* camera, int32_t* onoff)` | Read the camera's current depth registration switch | Writes `0` or `1` to `onoff` | `>0` on success |
+
+### 9.1 Image compression
+
+Open the settings channel first. Stereo and RGB compression can be enabled independently, and both are off by factory default. For raw images, disable compression on the relevant channel before starting the stream. Changes take effect in the running camera process. The camera reloads its configuration on restart.
+
+| Function | Description | Parameters | Return value |
+| --- | --- | --- | --- |
+| `ms_x95_camera_set_rgb_compression(ms_x95_camera_t* camera, int32_t enabled, ms_x95_compression_codec_t codec)` | Set RGB compression | `1` enables it, `0` disables it | `>0` success |
+| `ms_x95_camera_get_rgb_compression(ms_x95_camera_t* camera, int32_t* enabled, ms_x95_compression_codec_t* codec)` | Read RGB compression | Outputs the configured switch and codec | `>0` success |
+| `ms_x95_camera_set_stereo_compression(ms_x95_camera_t* camera, int32_t enabled, ms_x95_compression_codec_t codec)` | Set stereo compression | `1` enables it, `0` disables it | `>0` success |
+| `ms_x95_camera_get_stereo_compression(ms_x95_camera_t* camera, int32_t* enabled, ms_x95_compression_codec_t* codec)` | Read stereo compression | Outputs the configured switch and codec | `>0` success |
+
+The SDK supports `MS_X95_COMPRESSION_JPEG`.
 
 ## 10. ROI
 
@@ -278,6 +291,17 @@ Basic structured setters write geometry only and may invalidate the matching IMU
 | `ms_x95_camera_set_roi(ms_x95_camera_t* camera, uint32_t stream, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)` / `ms_x95_camera_get_roi(ms_x95_camera_t* camera, uint32_t stream, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | Set or read the stream ROI | `stream` image stream, `enable` switch, `x1`, `y1`, `x2`, `y2` ROI bounds | `>0` on success |
 
 > ROI applies to the raw and rectified left, right and RGB image streams. SEG coordinates refer to the full image.
+
+### 10.1 Auto-exposure metering region
+
+| Interface | Function | Returns |
+| --- | --- | --- |
+| `ms_x95_camera_set_stereo_exposure_roi(ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)` | Set the stereo metering region using the right master ISP | `>0` on success |
+| `ms_x95_camera_get_stereo_exposure_roi(ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | Read the stereo metering region | `>0` on success |
+| `ms_x95_camera_set_rgb_exposure_roi(ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)` | Set the RGB metering region | `>0` on success |
+| `ms_x95_camera_get_rgb_exposure_roi(ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | Read the RGB metering region | `>0` on success |
+
+The metering region takes effect in auto-exposure mode.
 
 ## 11. DOE projector
 
@@ -291,11 +315,9 @@ Basic structured setters write geometry only and may invalidate the matching IMU
 
 | Interface | Function | Parameters | Returns |
 | --- | --- | --- | --- |
-| `ms_x95_camera_set_network_config(ms_x95_camera_t* camera, const ms_x95_network_config_t* config)` / `ms_x95_camera_get_network_config(ms_x95_camera_t* camera, ms_x95_network_config_t* config)` | Set or read the complete network configuration | `config` with null-terminated `ip`, `netmask`, `gateway` | `>0` on success |
-| `ms_x95_camera_get_mac_bytes(ms_x95_camera_t* camera, uint8_t mac[6])` | Read the current MAC address as six bytes | `mac` output array of six bytes | `>0` on success |
-| `ms_x95_camera_get_mac_string(ms_x95_camera_t* camera, char* buffer, uint32_t capacity, uint32_t* required)` | Read the current MAC address as text | `buffer`, `capacity`, `required` as in section 4 | `>0` on success |
+| `ms_x95_camera_set_network_config(ms_x95_camera_t* camera, const ms_x95_network_config_t* config)` / `ms_x95_camera_get_network_config(ms_x95_camera_t* camera, ms_x95_network_config_t* config)` | Set or read the IP address, mask, gateway and MAC as one group | `config` with null-terminated `ip`, `netmask`, `gateway` and `mac` | `>0` on success |
 
-The C interface uses the SDK’s network validation and persistence rules. An address change can close the current connection. Reconnect using the new address and read the configuration to confirm it.
+After a timeout or disconnection during a write, reconnect using the configured IP address and read back the values to confirm them.
 
 ## 13. Camera discovery
 

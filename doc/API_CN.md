@@ -6,12 +6,13 @@
 
 ### 返回值
 
-除特别说明外,所有返回 `int` 的接口遵循同一约定:
+返回 `int` 的接口以各自的返回值说明为准。
 
 | 返回值                                       | 含义                                       |
 | -------------------------------------------- | ------------------------------------------ |
-| `> 0`                                      | 成功(数值为该次收发的字节数,无其他含义)    |
-| `<= 0`                                     | 失败(0 或负数表示连接断开、超时、对端拒绝) |
+| `> 0`                                      | 成功，具体数值可能是状态值、字节数或样本数 |
+| `0`                                        | 含义见各接口说明                           |
+| `< 0`                                      | 失败                                       |
 | `-100` `SIMOU3_ERR_NOT_SUPPORTED`        | 该接口暂不支持                             |
 | `-101` `SIMOU3_ERR_ROI_INVALID`          | ROI 参数非法(SDK 本地校验未通过)           |
 | `-102` `SIMOU3_ERR_ROI_REJECTED`         | ROI 被相机拒绝(回显值与请求不符)           |
@@ -22,8 +23,6 @@
 | `-107` `SIMOU3_ERR_INFO_UNAVAILABLE`     | 相机上无此项信息                           |
 | `-108` `SIMOU3_ERR_CONFIG_BUSY`          | 相机正在改网,稍后重试                      |
 | `-109` `SIMOU3_ERR_CONFIG_APPLY_FAILED`  | 网络配置应用失败                           |
-
-判定成功请用 `ret > 0`,不要用 `ret == 0`。
 
 ### 超时
 
@@ -79,26 +78,26 @@ int main()
 
 ## 一、连接与数据流
 
-| 接口名称                           | 功能                       | 参数含义                                                                                                                                                                  | 返回值        |
-| ---------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `Simou3Camera(std::string ip)`   | 构造相机对象               | `ip` 相机 IP,默认 `192.168.1.70`                                                                                                                                      | —            |
-| `isCameraOnline()`               | 探测相机是否在线           | 无                                                                                                                                                                        | `true` 在线 |
-| `isCameraOnline(std::string ip)` | 探测指定 IP 的相机是否在线 | `ip` 目标 IP                                                                                                                                                            | `true` 在线 |
-| `openCamera(int mode)`           | 打开数据流并开始接收       | `mode` 订阅掩码,由 `transfer_mode_def.h` 的掩码宏按位或组成,如 `TRANSFER_MODE_L_RECTIFIED \| TRANSFER_MODE_DEPTH`(等价于 `(1u << TRANSFER_MODE_*_BIT)`,位宏仍保留) | `>0` 成功   |
-| `closeCamera()`                  | 关闭数据流                 | 无                                                                                                                                                                        | `>0` 成功   |
-| `openCameraSettings()`           | 打开控制通道(端口 5002)    | 无                                                                                                                                                                        | `>0` 成功   |
-| `closeCameraSettings()`          | 关闭控制通道               | 无                                                                                                                                                                        | `>0` 成功   |
+| 接口名称                           | 功能                       | 参数含义                                                                                                                                                                  | 返回值                  |
+| ---------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `Simou3Camera(std::string ip)`   | 构造相机对象               | `ip` 相机 IP,默认 `192.168.1.70`                                                                                                                                      | —                      |
+| `isCameraOnline()`               | 探测相机是否在线           | 无                                                                                                                                                                        | `true` 在线           |
+| `isCameraOnline(std::string ip)` | 探测指定 IP 的相机是否在线 | `ip` 目标 IP                                                                                                                                                            | `true` 在线           |
+| `openCamera(int mode)`           | 打开数据流并开始接收       | `mode` 订阅掩码,由 `transfer_mode_def.h` 的掩码宏按位或组成,如 `TRANSFER_MODE_L_RECTIFIED \| TRANSFER_MODE_DEPTH`(等价于 `(1u << TRANSFER_MODE_*_BIT)`,位宏仍保留) | `1` 成功，`-1` 失败 |
+| `closeCamera()`                  | 关闭数据流                 | 无                                                                                                                                                                        | `1` 成功              |
+| `openCameraSettings()`           | 打开控制通道(端口 5002)    | 无                                                                                                                                                                        | `1` 成功，`-1` 失败 |
+| `closeCameraSettings()`          | 关闭控制通道               | 无                                                                                                                                                                        | `0` 成功              |
 
 ## 二、取图与 IMU
 
-| 接口名称                                         | 功能                                          | 参数含义                                                                              | 返回值               |
-| ------------------------------------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------- |
-| `getFrame(MovesenseFrame& out)`                | 取一帧(非阻塞,当前没有新帧立即返回 `false`) | `out` 输出帧                                                                        | `true` 取到        |
-| `getFrame(MovesenseFrame& out, int timeoutMs)` | 取一帧(指定超时)                              | `out` 输出帧;`timeoutMs` 超时毫秒,`0` 不等待,`<0` 一直等到有帧或关闭          | `true` 取到        |
-| `getStats()`                                   | 取收流统计                                    | 无                                                                                    | `Simou3Stats` 结构 |
-| `setDropDegradedFrame(bool onoff)`             | 设置是否丢弃不完整帧                          | `onoff` `true` 丢弃残帧                                                           | 无                   |
-| `getIMU(std::vector<Imu>& out, int num)`       | 取 IMU 数据                                   | `out` 输出数组;`num` 最多取几条,默认 200;SDK 最多缓存最近 200 条,取得慢会丢最旧的 | `>0` 实际条数      |
-| `alignTimeToHost()`                            | 将相机时间对齐到主机                          | 无                                                                                    | `>0` 成功          |
+| 接口名称                                         | 功能                 | 参数含义                                                                              | 返回值                                               |
+| ------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `getFrame(MovesenseFrame& out)`                | 取一帧(非阻塞)       | `out` 输出帧                                                                        | `true` 取到帧，`false` 未取到帧                  |
+| `getFrame(MovesenseFrame& out, int timeoutMs)` | 取一帧(指定超时)     | `out` 输出帧;`timeoutMs` 超时毫秒,`0` 不等待,`<0` 一直等到有帧或关闭          | `true` 取到帧，`false` 未取到帧                  |
+| `getStats()`                                   | 取收流统计           | 无                                                                                    | `Simou3Stats` 结构                                 |
+| `setDropDegradedFrame(bool onoff)`             | 设置是否丢弃不完整帧 | `onoff` `true` 丢弃残帧                                                           | 无                                                   |
+| `getIMU(std::vector<Imu>& out, int num)`       | 取 IMU 数据          | `out` 输出数组;`num` 最多取几条,默认 200;SDK 最多缓存最近 200 条,取得慢会丢最旧的 | `>0` 实际条数，`0` 未取到样本，`-1` 接收未运行 |
+| `alignTimeToHost()`                            | 将相机时间对齐到主机 | 无                                                                                    | `1` 成功，`-1` 失败                              |
 
 ### 2.1 Imu 结构体
 
@@ -111,8 +110,6 @@ int main()
 | `temp`                 | `int16_t`  | 温度原始计数                        |
 | `timestampUs`          | `uint64_t` | IMU 样本时间戳，单位 µs            |
 
-`getIMU` 向 `out` 追加本次取到的样本；重复使用同一个数组时，应先清空旧样本。返回 `0` 表示当前没有可取的样本，返回负数表示未开流或读取失败。
-
 ### 2.2 六轴原始值换算为 SI 单位
 
 当前 X95 的 IMU 配置为加速度计 ±16 g、陀螺仪 ±2000 °/s，对应灵敏度分别为 2048 LSB/g 和 16.4 LSB/(°/s)。以 `g0 = 9.80665 m/s²` 作为标准重力加速度，换算公式为：
@@ -123,7 +120,7 @@ w_measured = (π / (180.0 · 16.4)) · [gx, gy, gz]ᵀ
 timestamp_s = 1e-6 · timestampUs
 ```
 
-`a_measured` 单位为 m/s²，`w_measured` 单位为 rad/s，`timestamp_s` 单位为 s。若 IMU 量程改变，应使用对应量程的灵敏度。
+`a_measured` 单位为 m/s²，`w_measured` 单位为 rad/s，`timestamp_s` 单位为 s。
 
 换算后仍为未经过内参矫正的量测；加速度计量测为比力，静止时模长通常接近重力加速度，尚未去除重力。使用标定参数矫正这些量测，详见[标定参数说明](CALIBRATION_CN.md)第 5.2 节。SDK 不会自动将标定参数应用到 `getIMU` 返回的六轴原始值。
 
@@ -139,7 +136,7 @@ timestamp_s = 1e-6 · timestampUs
 
 > 切换触发模式时,相机会丢弃尚未发出的帧。
 >
-> 软触发下相机不会主动出图:每次 `triggerFrame()` 成功后,用 `getFrame` 取到对应的那一帧(`frameCnt()` 加 1)。
+> 软触发下相机不会主动出图:每次 `triggerFrame()` 成功后,用 `getFrame` 取到对应帧。
 > 两次 `triggerFrame()` 的间隔不得小于一帧时间,即 `1000 / 帧率` 毫秒(25 fps 时为 40 ms),所以软触发下 `setFrameRate` 设定的就是允许的最高触发频率。
 >
 > `triggerFrame()` 返回 `-104` 的情况:当前不是软触发模式;距上次成功触发不足一帧时间;相机尚未开流(首次 `openCamera` 之前)。
@@ -158,7 +155,6 @@ timestamp_s = 1e-6 · timestampUs
 | getAppVersion(std::string& version)          | 读取 LocalApp 版本                                                         | >0 成功              |
 | GetKernelVersion(std::string& version)       | 读取运行中的 Linux 内核版本                                                | >0 成功              |
 | GetCameraLibVersion(std::string& version)    | 读取 libMoveSenseCamera.so 版本                                            | >0 成功              |
-| getMacAddress(std::string& mac)              | 读取 eth0 当前 MAC，只读                                                   | >0 成功              |
 | getHardwareVersion(std::string& hardware)    | 读取生产配置硬件版本                                                       | >0 成功，-107 无数据 |
 | getProductModelVersion(std::string& product) | 读取生产配置产品型号                                                       | >0 成功，-107 无数据 |
 | getCameraSN(std::string& sn)                 | 读取完整 SN                                                                | >0 成功              |
@@ -196,11 +192,7 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 
 曝光时间以微秒（µs）为单位，范围为 1～65535。增益用 128～2048 的编码值表示，128 对应 1 倍增益。高档的曝光时间和曝光时间乘增益的乘积都须大于低档。两档曝光过于接近时，相机可能无法区分高低曝光帧。
 
-SDK 设置的高低曝光开关和档位在相机本次运行期间有效。相机重启时从配置文件重新读取。
-
 `MovesenseFrame::exposurePhase()` 返回整帧的曝光档位。`DualExposurePhase::Unknown` 为未知，`Low` 为低曝光，`High` 为高曝光。取图成功后读取档位。
-
-首次开流时，如需高低曝光过滤，由调用方显式设置或回读触发模式和高低曝光开关。同一相机对象重连数据通道时，SDK 在接收第一帧前重新回读相机状态。确认自动触发和高低曝光都已开启后，才过滤档位未知的帧。回读失败时，`openCamera` 返回失败。相机明确返回不支持高低曝光时，按普通模式开流。
 
 纯 RGB 流没有双目亮暗标签。启用过滤时，带正数超时的 `getFrame` 会等到超时并返回 `false`。
 
@@ -264,16 +256,30 @@ SDK 设置的高低曝光开关和档位在相机本次运行期间有效。相�
 
 ## 九、帧率与降采样
 
-| 接口名称                              | 功能                 | 参数含义                                                                                                     | 返回值      |
-| ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------ | ----------- |
-| `setFrameRate(int fps)`             | 设帧率               | `fps` 目标帧率,有效范围 `[1,25]`,范围外相机忽略并保持原值(仍返回成功);实际上限受订阅内容与降采样状态约束 | `>0` 成功 |
-| `getFrameRate(int& fps)`            | 读帧率               | `fps` 输出                                                                                                 | `>0` 成功 |
-| `setDownsampleMode(int mode)`       | 设降采样方式         | `0` 前降采样(算法前降分辨率)/ `1` 后降采样(发送前缩图)                                                   | `>0` 成功 |
-| `setDepthDownsample(bool onoff)`    | 深度图降采样开关     | `onoff` `true` 开启                                                                                      | `>0` 成功 |
-| `setRGBDownsample(bool onoff)`      | 中目降采样开关       | `onoff` `true` 开启                                                                                      | `>0` 成功 |
-| `setStereoDownsample(bool onoff)`   | 双目降采样开关       | `onoff` `true` 开启                                                                                      | `>0` 成功 |
-| `setChunkSize(int bytes)`           | 设 TCP 分包大小      | `bytes` 钳进 `[1024, 262144]`                                                                            | `>0` 成功 |
-| `setRegistrationSwitch(bool onoff)` | 深度到彩色的配准开关 | `onoff` `true` 开启配准                                                                                  | `>0` 成功 |
+| 接口名称                               | 功能                       | 参数含义                                                                                                     | 返回值      |
+| -------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------- |
+| `setFrameRate(int fps)`              | 设帧率                     | `fps` 目标帧率,有效范围 `[1,25]`,范围外相机忽略并保持原值(仍返回成功);实际上限受订阅内容与降采样状态约束 | `>0` 成功 |
+| `getFrameRate(int& fps)`             | 读帧率                     | `fps` 输出                                                                                                 | `>0` 成功 |
+| `setDownsampleMode(int mode)`        | 设降采样方式               | `0` 前降采样(算法前降分辨率)/ `1` 后降采样(发送前缩图)                                                   | `>0` 成功 |
+| `setDepthDownsample(bool onoff)`     | 深度图降采样开关           | `onoff` `true` 开启                                                                                      | `>0` 成功 |
+| `setRGBDownsample(bool onoff)`       | 中目降采样开关             | `onoff` `true` 开启                                                                                      | `>0` 成功 |
+| `setStereoDownsample(bool onoff)`    | 双目降采样开关             | `onoff` `true` 开启                                                                                      | `>0` 成功 |
+| `setChunkSize(int bytes)`            | 设 TCP 分包大小            | `bytes` 钳进 `[1024, 262144]`                                                                            | `>0` 成功 |
+| `setRegistrationSwitch(bool onoff)`  | 深度到彩色的配准开关       | `onoff` `true` 开启配准                                                                                  | `>0` 成功 |
+| `getRegistrationSwitch(bool& onoff)` | 读取相机当前的深度配准开关 | `onoff` 输出开关状态                                                                                       | `>0` 成功 |
+
+### 9.1 图像压缩
+
+先打开参数通道。双目与 RGB 的开关相互独立，出厂默认均为关闭。需要原始图像时，在开流前关闭对应通道的压缩。设置在当前相机进程内生效，重启后重新加载相机配置。
+
+| 方法                                                                                    | 说明          | 参数                          | 返回值      |
+| --------------------------------------------------------------------------------------- | ------------- | ----------------------------- | ----------- |
+| `setRgbCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg)`    | 设置 RGB 压缩 | `true` 开启，`false` 关闭 | `>0` 成功 |
+| `getRgbCompression(bool& enabled, CompressionCodec& codec)`                           | 读取 RGB 压缩 | 输出配置的开关和格式          | `>0` 成功 |
+| `setStereoCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg)` | 设置双目压缩  | `true` 开启，`false` 关闭 | `>0` 成功 |
+| `getStereoCompression(bool& enabled, CompressionCodec& codec)`                        | 读取双目压缩  | 输出配置的开关和格式          | `>0` 成功 |
+
+目前支持 `CompressionCodec::Jpeg`。
 
 ## 十、ROI
 
@@ -285,6 +291,17 @@ SDK 设置的高低曝光开关和档位在相机本次运行期间有效。相�
 > 深度图不支持 ROI。
 > 检测框(SEG)坐标以完整图像为基准。
 
+### 10.1 自动曝光测光区域
+
+| 接口                                                                                           | 功能                           | 返回值      |
+| ---------------------------------------------------------------------------------------------- | ------------------------------ | ----------- |
+| `setStereoExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)`      | 设置双目测光矩形，取右目主 ISP | `>0` 成功 |
+| `getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)` | 读取双目测光矩形               | `>0` 成功 |
+| `setRgbExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)`         | 设置 RGB 测光矩形              | `>0` 成功 |
+| `getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)`    | 读取 RGB 测光矩形              | `>0` 成功 |
+
+测光区域在自动曝光时生效。
+
 ## 十一、DOE 投射器
 
 | 接口名称                         | 功能        | 参数含义                                                                                      | 返回值      |
@@ -292,19 +309,14 @@ SDK 设置的高低曝光开关和档位在相机本次运行期间有效。相�
 | `setDOEPower(unsigned power)`  | 设 DOE 功率 | `power` `[0,255]`,超出按 `255`;`0` 关闭,其余每 32 为一档,共 8 档,档位越高开的通道越多 | `>0` 成功 |
 | `getDOEPower(unsigned& power)` | 读 DOE 功率 | `power` 输出,为最近一次设置的 `[0,255]` 值                                                | `>0` 成功 |
 
-> 被动式 P 型机没有 DOE,设置会被相机忽略。
+> 被动式 P 型机没有 DOE。
 
 ## 十二、网络配置
 
-| 接口                                                            | 功能                          | 返回值          |
-| --------------------------------------------------------------- | ----------------------------- | --------------- |
-| GetNetworkConfig(NetworkConfig& config)                         | 读取 eth0 当前 IP、掩码、网关 | >0 成功         |
-| SetNetworkConfig(const NetworkConfig& config)                   | 整组校验、持久保存并动态应用  | >0 已接受并保存 |
-| getMacAddress(uint8_t mac[6]) / getMacAddress(std::string& mac) | 读取当前 MAC                  | >0 成功         |
-
-NetworkConfig 包含字符串 ip、netmask、gateway，三项必须完整提交。使用 IPv4 静态地址；掩码连续且主机地址不得为网络地址、广播地址、回环或组播地址。网关须同网段有效且不同于相机 IP，0.0.0.0 表示无默认网关。不开放 DHCP/DNS 或 MAC 修改。
-
-设置成功表示请求已接受。网络地址生效时原连接可能断开，需使用新 IP 重新连接，并通过 GetNetworkConfig 确认当前配置。
+| 接口                                          | 功能                                | 返回值          |
+| --------------------------------------------- | ----------------------------------- | --------------- |
+| GetNetworkConfig(NetworkConfig& config)       | 读取 eth0 当前 IP、掩码、网关和 MAC | >0 成功         |
+| SetNetworkConfig(const NetworkConfig& config) | 一次校验、保存并动态应用网络配置    | >0 已接受并保存 |
 
 错误：-105 参数非法，-106 持久保存失败，-107 信息不可用，-108 改网忙。所有连接类错误保留 <=0 返回约定。不得把超时或断开当作应用成功，需通过新地址回读确认。
 
@@ -328,5 +340,3 @@ NetworkConfig 包含字符串 ip、netmask、gateway，三项必须完整提交�
 | ---------------------------------------------------------- | ----------------- | -------------------------------------- | ------------------------- |
 | `simou3_get_version(int* major, int* minor, int* patch)` | 读 SDK 版本号     | 三个输出,可传 `nullptr` 忽略其中某项 | 无                        |
 | `simou3_get_version_string()`                            | 读 SDK 版本字符串 | 无                                     | 当前链接的 SDK 版本字符串 |
-
-两个函数是 `movesense` 命名空间下的自由函数,不是 `Simou3Camera` 的成员。
