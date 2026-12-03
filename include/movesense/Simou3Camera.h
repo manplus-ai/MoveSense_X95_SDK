@@ -65,9 +65,11 @@ public:
 
     int setStereoAutoExpo(int onoff);
     int setStereoAutoExpoDesiredBin(int brightness);
+    int getStereoAutoExpoDesiredBin(int& brightness);
 
     int setRGBAutoExpo(int onoff);
     int setRGBAutoExpoDesiredBin(int brighness);
+    int getRGBAutoExpoDesiredBin(int& brightness);
     int setRGBExposure(unsigned expus);
     int getRGBExposure(unsigned& expus);
     int setRGBGain(float gain);
@@ -90,6 +92,8 @@ public:
     int getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2);
     int setRgbExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2);
     int getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2);
+    int setRgbExposureRoiProjection(bool enable, double distanceM = 1.0);
+    int getRgbExposureRoiProjection(bool& enable, double& distanceM);
 
     int setStereoColorAdjust(bool enable, unsigned brightness, unsigned contrast, unsigned saturation, unsigned hue);
     int getStereoColorAdjust(bool& enable, unsigned& brightness, unsigned& contrast, unsigned& saturation, unsigned& hue);

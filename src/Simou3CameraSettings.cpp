@@ -35,6 +35,7 @@
 #define CMD_TYPE_GET_EXPOSURE_STEREO 0x2024
 #define CMD_TYPE_SET_GAIN_STEREO 0x2025
 #define CMD_TYPE_GET_GAIN_STEREO 0x2026
+#define CMD_TYPE_GET_AE_DESIRED_BIN_STEREO 0x2027
 
 #define CMD_TYPE_SET_MAX_EXPOSURE_STEREO 0x2028
 #define CMD_TYPE_SET_MIN_EXPOSURE_STEREO 0x2029
@@ -51,6 +52,7 @@
 #define CMD_TYPE_GET_EXPOSURE_RGB 0x2044
 #define CMD_TYPE_SET_GAIN_RGB 0x2045
 #define CMD_TYPE_GET_GAIN_RGB 0x2046
+#define CMD_TYPE_GET_AE_DESIRED_BIN_RGB 0x2047
 
 #define CMD_TYPE_SET_MAX_EXPOSURE_RGB 0x2048
 #define CMD_TYPE_SET_MIN_EXPOSURE_RGB 0x204A
@@ -313,6 +315,9 @@ int Simou3CameraSettings::getDualExposureEnabled(bool& enable)
     return result;
 }
 
+static constexpr int32_t kDualExposureHighReference = 1;
+static constexpr int32_t kDualExposureFusionEnabled = 2;
+
 static bool ValidDualExposureConfig(const DualExposureConfig& config)
 {
     return config.lowExposureUs >= 1 && config.highExposureUs <= 65535 && config.highExposureUs > config.lowExposureUs &&
@@ -326,7 +331,9 @@ int Simou3CameraSettings::setDualExposureConfig(const DualExposureConfig& config
         return SIMOU3_ERR_CONFIG_INVALID;
     }
 
-    int32_t data[6] = { 0, config.highReference ? 1 : 0, static_cast<int32_t>(config.highExposureUs), static_cast<int32_t>(config.highGain),
+    const int32_t flags = (config.highReference ? kDualExposureHighReference : 0) |
+                          (config.fusionEnabled ? kDualExposureFusionEnabled : 0);
+    int32_t data[6] = { 0, flags, static_cast<int32_t>(config.highExposureUs), static_cast<int32_t>(config.highGain),
         static_cast<int32_t>(config.lowExposureUs), static_cast<int32_t>(config.lowGain) };
     return ExchangeStatusWords(CMD_TYPE_SET_DUAL_EXPOSURE_CONFIG, data);
 }
@@ -340,12 +347,13 @@ int Simou3CameraSettings::getDualExposureConfig(DualExposureConfig& config)
     }
 
     DualExposureConfig current;
-    current.highReference = (data[1] == 1);
+    current.highReference = (data[1] & kDualExposureHighReference) != 0;
+    current.fusionEnabled = (data[1] & kDualExposureFusionEnabled) != 0;
     current.highExposureUs = static_cast<uint32_t>(data[2]);
     current.highGain = static_cast<uint32_t>(data[3]);
     current.lowExposureUs = static_cast<uint32_t>(data[4]);
     current.lowGain = static_cast<uint32_t>(data[5]);
-    if ((data[1] != 0 && data[1] != 1) || !ValidDualExposureConfig(current)) {
+    if ((data[1] & ~(kDualExposureHighReference | kDualExposureFusionEnabled)) != 0 || !ValidDualExposureConfig(current)) {
         return SIMOU3_ERR_INFO_UNAVAILABLE;
     }
 
@@ -642,6 +650,25 @@ int Simou3CameraSettings::setStereoAutoExpoDesiredBin(int brightness)
     ret = mSock.recvBlock(&brightness, cmdLen);
     return ret;
 }
+int Simou3CameraSettings::GetAutoExpoDesiredBin(unsigned short command, int& brightness)
+{
+    int32_t data[6] = {};
+    const int result = ExchangeStatusWords(command, data);
+    if (result <= 0) {
+        return result;
+    }
+    if (data[1] < 0 || data[1] > 255) {
+        return SIMOU3_ERR_INFO_UNAVAILABLE;
+    }
+    brightness = data[1];
+    return result;
+}
+
+int Simou3CameraSettings::getStereoAutoExpoDesiredBin(int& brightness)
+{
+    return GetAutoExpoDesiredBin(CMD_TYPE_GET_AE_DESIRED_BIN_STEREO, brightness);
+}
+
 int Simou3CameraSettings::setRGBAutoExpo(int onoff)
 {
     unsigned short cmdType = CMD_TYPE_AE_SWITCH_RGB;
@@ -666,6 +693,11 @@ int Simou3CameraSettings::setRGBAutoExpoDesiredBin(int brighness)
     ret = mSock.recvBlock(&brighness, cmdLen);
     return ret;
 }
+int Simou3CameraSettings::getRGBAutoExpoDesiredBin(int& brightness)
+{
+    return GetAutoExpoDesiredBin(CMD_TYPE_GET_AE_DESIRED_BIN_RGB, brightness);
+}
+
 int Simou3CameraSettings::setRGBExposure(unsigned expus)
 {
     unsigned short cmdType = CMD_TYPE_SET_EXPOSURE_RGB;
@@ -912,6 +944,8 @@ static constexpr unsigned short kSetStereoExposureRoi = 0x207B;
 static constexpr unsigned short kGetStereoExposureRoi = 0x207C;
 static constexpr unsigned short kSetRgbExposureRoi = 0x207D;
 static constexpr unsigned short kGetRgbExposureRoi = 0x207E;
+static constexpr unsigned short kSetRgbExposureRoiProjection = 0x207F;
+static constexpr unsigned short kGetRgbExposureRoiProjection = 0x2080;
 
 int Simou3CameraSettings::SetExposureRoi(unsigned short command, bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)
 {
@@ -966,6 +1000,36 @@ int Simou3CameraSettings::setRgbExposureRoi(bool enable, unsigned x1, unsigned y
 int Simou3CameraSettings::getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)
 {
     return GetExposureRoi(kGetRgbExposureRoi, enable, x1, y1, x2, y2);
+}
+
+int Simou3CameraSettings::setRgbExposureRoiProjection(bool enable, double distanceM)
+{
+    if (!std::isfinite(distanceM) || distanceM <= 0.0) {
+        return SIMOU3_ERR_CONFIG_INVALID;
+    }
+
+    int32_t data[6] = { 0, enable ? 1 : 0 };
+    memcpy(data + 2, &distanceM, sizeof(distanceM));
+    return ExchangeStatusWords(kSetRgbExposureRoiProjection, data);
+}
+
+int Simou3CameraSettings::getRgbExposureRoiProjection(bool& enable, double& distanceM)
+{
+    int32_t data[6] = {};
+    const int result = ExchangeStatusWords(kGetRgbExposureRoiProjection, data);
+    if (result <= 0) {
+        return result;
+    }
+
+    double distance = 0.0;
+    memcpy(&distance, data + 2, sizeof(distance));
+    if ((data[1] != 0 && data[1] != 1) || !std::isfinite(distance) || distance <= 0.0) {
+        return SIMOU3_ERR_INFO_UNAVAILABLE;
+    }
+
+    enable = (data[1] == 1);
+    distanceM = distance;
+    return result;
 }
 
 

@@ -15,14 +15,14 @@
 | `< 0`                                      | 失败                                       |
 | `-100` `SIMOU3_ERR_NOT_SUPPORTED`        | 该接口暂不支持                             |
 | `-101` `SIMOU3_ERR_ROI_INVALID`          | ROI 参数非法(SDK 本地校验未通过)           |
-| `-102` `SIMOU3_ERR_ROI_REJECTED`         | ROI 被相机拒绝(回显值与请求不符)           |
+| `-102` `SIMOU3_ERR_ROI_REJECTED`         | ROI 被相机拒绝                             |
 | `-103` `SIMOU3_ERR_TRIGGER_MODE_INVALID` | 触发模式取值非法(SDK 本地校验未通过)       |
 | `-104` `SIMOU3_ERR_TRIGGER_REJECTED`     | 触发请求被相机拒绝                         |
 | `-105` `SIMOU3_ERR_CONFIG_INVALID`       | 参数非法(网络配置、SN、触发输出取值等)     |
 | `-106` `SIMOU3_ERR_STORAGE_FAILED`       | 相机持久保存失败                           |
-| `-107` `SIMOU3_ERR_INFO_UNAVAILABLE`     | 相机上无此项信息                           |
+| `-107` `SIMOU3_ERR_INFO_UNAVAILABLE`     | 所需信息不可用                             |
 | `-108` `SIMOU3_ERR_CONFIG_BUSY`          | 相机正在改网,稍后重试                      |
-| `-109` `SIMOU3_ERR_CONFIG_APPLY_FAILED`  | 网络配置应用失败                           |
+| `-109` `SIMOU3_ERR_CONFIG_APPLY_FAILED`  | 相机应用配置失败                           |
 
 ### 超时
 
@@ -168,6 +168,7 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 | ----------------------------------------------- | ------------------ | ------------------------------------------------------ | ----------- |
 | `setStereoAutoExpo(int onoff)`                | 双目自动曝光开关   | `onoff` `1` 开 / `0` 关                          | `>0` 成功 |
 | `setStereoAutoExpoDesiredBin(int brightness)` | 设自动曝光目标亮度 | `brightness` 目标亮度值                              | `>0` 成功 |
+| `getStereoAutoExpoDesiredBin(int& brightness)` | 读自动曝光目标亮度 | `brightness` 输出当前目标亮度，范围 0～255 | `>0` 成功 |
 | `setStereoExposure(unsigned expus)`           | 设双目曝光时间     | `expus` 微秒，按有效范围限制                         | `>0` 成功 |
 | `getStereoExposure(unsigned& expus)`          | 读双目曝光时间     | `expus` 输出微秒                                     | `>0` 成功 |
 | `setStereoGain(float gain)`                   | 设双目增益         | `gain` 单位 gain_128:`128` = 1 倍,`2048` = 16 倍 | `>0` 成功 |
@@ -202,6 +203,7 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 | -------------------------------------------- | ------------------ | ----------------------------- | ----------- |
 | `setRGBAutoExpo(int onoff)`                | 中目自动曝光开关   | `onoff` `1` 开 / `0` 关 | `>0` 成功 |
 | `setRGBAutoExpoDesiredBin(int brightness)` | 设自动曝光目标亮度 | `brightness` 目标亮度值     | `>0` 成功 |
+| `getRGBAutoExpoDesiredBin(int& brightness)` | 读自动曝光目标亮度 | `brightness` 输出当前目标亮度，范围 0～255 | `>0` 成功 |
 | `setRGBExposure(unsigned expus)`           | 设中目曝光时间     | `expus` 微秒                | `>0` 成功 |
 | `getRGBExposure(unsigned& expus)`          | 读中目曝光时间     | `expus` 输出微秒            | `>0` 成功 |
 | `setRGBGain(float gain)`                   | 设中目增益         | `gain` 单位 gain_128        | `>0` 成功 |
@@ -296,11 +298,15 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 | 接口                                                                                           | 功能                           | 返回值      |
 | ---------------------------------------------------------------------------------------------- | ------------------------------ | ----------- |
 | `setStereoExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)`      | 设置双目测光矩形，取右目主 ISP | `>0` 成功 |
-| `getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)` | 读取双目测光矩形               | `>0` 成功 |
+| `getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)` | 读取当前生效的双目测光矩形 | `>0` 成功 |
 | `setRgbExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)`         | 设置 RGB 测光矩形              | `>0` 成功 |
 | `getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)`    | 读取 RGB 测光矩形              | `>0` 成功 |
+| `setRgbExposureRoiProjection(bool enable, double distanceM = 1.0)` | 设置 RGB 到双目的测光区域投影 | `>0` 成功 |
+| `getRgbExposureRoiProjection(bool& enable, double& distanceM)` | 读取投影开关和基准距离 | `>0` 成功 |
 
 测光区域在自动曝光时生效。
+
+投影返回 `-100` 表示相机不支持，`-105` 表示参数无效或没有有效投影区域（例如 ROI 太小），`-109` 表示标定不可用或应用、保存投影结果失败。投影状态回包内容无效时返回 `-107`。投影开启时，手动设置双目 ROI 返回 `-102`，读取接口返回当前生效的选区。
 
 ## 十一、DOE 投射器
 
@@ -333,6 +339,10 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 | `scanCamerasAllInterfaces(...)`(静态)                      | 静态版全网卡扫描     | `port` / `timeoutMS`                                       | 相机信息数组                         |
 
 > 多网卡机器建议用 `scanAllNetworkInterfaces()`,它会逐个网卡发广播,避免只扫到默认路由所在网段。
+
+扫描结果的 `CameraInfo::isX95` 在回包带有 `X95` 标识时为 `true`，其他回包（含旧版 X95 固件）为 `false`。扫描列表保留全部有效响应。
+
+广播扫描的超时大于 0 时，每次发出广播后开始一个固定的收包窗口，收到回包不会延长窗口。
 
 ## 十四、SDK 版本
 

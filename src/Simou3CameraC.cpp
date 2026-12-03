@@ -150,6 +150,7 @@ int copyCameraInfo(const movesense::CameraInfo& source, ms_x95_camera_info_t& ta
     target.port = source.port;
     target.mode = source.mode;
     target.len = source.len;
+    target.is_x95 = source.isX95 ? 1 : 0;
     int result = copyFixed(source.ip, target.ip, sizeof(target.ip));
     if (result <= 0) {
         return result;
@@ -673,6 +674,9 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_dual_exposure_config(ms_
     if (config->high_reference != MS_X95_DUAL_EXPOSURE_REFERENCE_LOW && config->high_reference != MS_X95_DUAL_EXPOSURE_REFERENCE_HIGH) {
         return fail(MS_X95_ERR_CONFIG_INVALID, "invalid dual exposure reference");
     }
+    if (config->fusion_enabled != 0 && config->fusion_enabled != 1) {
+        return fail(MS_X95_ERR_CONFIG_INVALID, "invalid dual exposure fusion switch");
+    }
     return guard([&]() {
         movesense::DualExposureConfig requested;
         requested.highReference = (config->high_reference == MS_X95_DUAL_EXPOSURE_REFERENCE_HIGH);
@@ -680,6 +684,7 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_dual_exposure_config(ms_
         requested.highGain = config->high_gain;
         requested.lowExposureUs = config->low_exposure_us;
         requested.lowGain = config->low_gain;
+        requested.fusionEnabled = config->fusion_enabled == 1;
         return camera->impl.setDualExposureConfig(requested);
     });
 }
@@ -698,6 +703,7 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_dual_exposure_config(ms_
             config->high_gain = current.highGain;
             config->low_exposure_us = current.lowExposureUs;
             config->low_gain = current.lowGain;
+            config->fusion_enabled = current.fusionEnabled ? 1 : 0;
         }
         return result;
     });
@@ -800,6 +806,29 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_auto_exposure_bri
     })
                           : fail(MS_X95_ERR_INVALID_HANDLE, "camera handle is null");
 }
+static int GetAutoExposureBrightness(ms_x95_camera_t* camera, bool rgb, int32_t* brightness)
+{
+    if (!validCamera(camera)) {
+        return fail(MS_X95_ERR_INVALID_HANDLE, "camera handle is null");
+    }
+    if (!brightness) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "brightness output is null");
+    }
+    return guard([&]() {
+        int value = 0;
+        const int result = rgb ? camera->impl.getRGBAutoExpoDesiredBin(value) : camera->impl.getStereoAutoExpoDesiredBin(value);
+        if (result > 0) {
+            *brightness = value;
+        }
+        return result;
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_stereo_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t* brightness)
+{
+    return GetAutoExposureBrightness(camera, false, brightness);
+}
+
 extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_auto_exposure(ms_x95_camera_t* c, int32_t v)
 {
     return validCamera(c) ? guard([&]() {
@@ -814,6 +843,11 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_auto_exposure_bright
     })
                           : fail(MS_X95_ERR_INVALID_HANDLE, "camera handle is null");
 }
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t* brightness)
+{
+    return GetAutoExposureBrightness(camera, true, brightness);
+}
+
 MS_WRAP_SET_UINT(ms_x95_camera_set_rgb_exposure, setRGBExposure)
 MS_WRAP_GET_UINT(ms_x95_camera_get_rgb_exposure, getRGBExposure)
 MS_WRAP_SET_FLOAT(ms_x95_camera_set_rgb_gain, setRGBGain)
@@ -932,6 +966,41 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_exposure_roi(
     ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)
 {
     return GetExposureRoi(camera, true, enable, x1, y1, x2, y2);
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_exposure_roi_projection(
+    ms_x95_camera_t* camera, int32_t enable, double distance_m)
+{
+    if (!validCamera(camera)) {
+        return fail(MS_X95_ERR_INVALID_HANDLE, "camera handle is null");
+    }
+    if (enable != 0 && enable != 1) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "invalid exposure ROI projection switch");
+    }
+    return guard([&]() {
+        return camera->impl.setRgbExposureRoiProjection(enable == 1, distance_m);
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_exposure_roi_projection(
+    ms_x95_camera_t* camera, int32_t* enable, double* distance_m)
+{
+    if (!validCamera(camera)) {
+        return fail(MS_X95_ERR_INVALID_HANDLE, "camera handle is null");
+    }
+    if (!enable || !distance_m) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "exposure ROI projection output is null");
+    }
+    return guard([&]() {
+        bool enabled = false;
+        double distance = 0.0;
+        const int result = camera->impl.getRgbExposureRoiProjection(enabled, distance);
+        if (result > 0) {
+            *enable = enabled ? 1 : 0;
+            *distance_m = distance;
+        }
+        return result;
+    });
 }
 
 extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_color_adjust(

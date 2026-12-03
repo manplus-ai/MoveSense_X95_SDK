@@ -67,6 +67,7 @@ typedef struct ms_x95_dual_exposure_config {
     uint32_t high_gain;
     uint32_t low_exposure_us;
     uint32_t low_gain;
+    int32_t fusion_enabled;
 } ms_x95_dual_exposure_config_t;
 
 typedef enum ms_x95_stream {
@@ -148,6 +149,7 @@ typedef struct ms_x95_camera_info {
     char mac[MS_X95_TEXT_MAX];
     char gateway[MS_X95_TEXT_MAX];
     char netmask[MS_X95_TEXT_MAX];
+    int32_t is_x95;
 } ms_x95_camera_info_t;
 
 typedef struct ms_x95_network_interface {
@@ -268,8 +270,10 @@ MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_min_gain(ms_x95_camera_t* ca
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_stereo_min_gain(ms_x95_camera_t* camera, float* gain);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_auto_exposure(ms_x95_camera_t* camera, int32_t onoff);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t brightness);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_stereo_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t* brightness);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_auto_exposure(ms_x95_camera_t* camera, int32_t onoff);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t brightness);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t* brightness);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_exposure(ms_x95_camera_t* camera, uint32_t exposure_us);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_exposure(ms_x95_camera_t* camera, uint32_t* exposure_us);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_gain(ms_x95_camera_t* camera, float gain);
@@ -297,6 +301,8 @@ MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_exposure_roi(
     ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_exposure_roi(
     ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2);
+MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_exposure_roi_projection(ms_x95_camera_t* camera, int32_t enable, double distance_m);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_exposure_roi_projection(ms_x95_camera_t* camera, int32_t* enable, double* distance_m);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_color_adjust(
     ms_x95_camera_t* camera, uint32_t channel, int32_t enable, uint32_t brightness, uint32_t contrast, uint32_t saturation, uint32_t hue);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_color_adjust(

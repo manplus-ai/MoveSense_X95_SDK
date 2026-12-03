@@ -323,17 +323,24 @@ bool Simou3Net::openUdp(int recvTimeoutMs)
         return false;
     }
     if (recvTimeoutMs > 0) {
-#ifdef _WIN32
-        DWORD tv = recvTimeoutMs;
-        setsockopt(mSock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&tv), sizeof(tv));
-#else
-        struct timeval tv;
-        tv.tv_sec = recvTimeoutMs / 1000;
-        tv.tv_usec = (recvTimeoutMs % 1000) * 1000;
-        setsockopt(mSock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-#endif
+        setReceiveTimeout(recvTimeoutMs);
     }
     return true;
+}
+
+bool Simou3Net::setReceiveTimeout(int timeoutMs)
+{
+    if (timeoutMs < 0) {
+        return false;
+    }
+
+#ifdef _WIN32
+    const DWORD timeout = static_cast<DWORD>(timeoutMs);
+    return setsockopt(mSock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout)) != SOCKET_ERR;
+#else
+    const timeval timeout = { timeoutMs / 1000, (timeoutMs % 1000) * 1000 };
+    return setsockopt(mSock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != SOCKET_ERR;
+#endif
 }
 
 bool Simou3Net::enableBroadcast()

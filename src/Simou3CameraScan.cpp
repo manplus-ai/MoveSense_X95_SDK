@@ -7,9 +7,40 @@
 #include "Simou3Log.h"
 #include "movesense/transfer_mode_def.h"
 
+#include <chrono>
+#include <cstring>
 #include <set>
 
 namespace movesense {
+
+static bool IsX95ScanReply(const char* buffer, int receivedLength, uint32_t payloadLength)
+{
+    constexpr int kHeaderBytes = 8;
+    constexpr int kNetworkPayloadBytes = 14;
+    constexpr char kX95Tag[] = "X95";
+    constexpr int kTagBytes = sizeof(kX95Tag) - 1;
+    constexpr int kTagOffset = kHeaderBytes + kNetworkPayloadBytes;
+    return receivedLength >= kTagOffset + kTagBytes && payloadLength >= kNetworkPayloadBytes + kTagBytes &&
+           std::memcmp(buffer + kTagOffset, kX95Tag, kTagBytes) == 0;
+}
+
+static bool SetRemainingScanTimeout(Simou3Net& socket, int timeoutMs, std::chrono::steady_clock::time_point deadline)
+{
+    if (timeoutMs <= 0) {
+        return true;
+    }
+
+    const auto remaining = deadline - std::chrono::steady_clock::now();
+    if (remaining <= std::chrono::steady_clock::duration::zero()) {
+        return false;
+    }
+
+    auto remainingMs = std::chrono::duration_cast<std::chrono::milliseconds>(remaining);
+    if (remainingMs < remaining) {
+        remainingMs += std::chrono::milliseconds(1);
+    }
+    return socket.setReceiveTimeout(static_cast<int>(remainingMs.count()));
+}
 
 Simou3CameraScan::Simou3CameraScan(int port, int timeoutMS)
 {
@@ -82,7 +113,8 @@ std::vector<CameraInfo> Simou3CameraScan::scanBroadcastOnInterface(const Network
         return cameras;
     }
 
-    while (true) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(mTimeoutMS);
+    while (SetRemainingScanTimeout(mSock, mTimeoutMS, deadline)) {
         std::string senderIp;
         int senderPort = 0;
         memset(recvBuffer, 0, sizeof(recvBuffer));
@@ -103,6 +135,7 @@ std::vector<CameraInfo> Simou3CameraScan::scanBroadcastOnInterface(const Network
                 cameraInfo.port = senderPort;
                 cameraInfo.mode = recvMode;
                 cameraInfo.len = recvDataLen;
+                cameraInfo.isX95 = IsX95ScanReply(recvBuffer, recvLen, recvDataLen);
 
                 if (recvLen >= 18 && recvDataLen >= 10) {
                     const unsigned char* payload = reinterpret_cast<const unsigned char*>(recvBuffer + 8);
@@ -197,6 +230,7 @@ int Simou3CameraScan::sendScanCommand(std::string ip, CameraInfo& cameraInfo)
             cameraInfo.port = senderPort;
             cameraInfo.mode = recvMode;
             cameraInfo.len = recvDataLen;
+            cameraInfo.isX95 = IsX95ScanReply(recvBuffer, recvLen, recvDataLen);
 
             if (recvLen >= 18 && recvDataLen >= 10) {
                 const unsigned char* payload = reinterpret_cast<const unsigned char*>(recvBuffer + 8);
@@ -271,7 +305,8 @@ std::vector<CameraInfo> Simou3CameraScan::scanBroadcast(std::string broadcastIP)
         return cameras;
     }
 
-    while (true) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(mTimeoutMS);
+    while (SetRemainingScanTimeout(mSock, mTimeoutMS, deadline)) {
         std::string senderIp;
         int senderPort = 0;
         memset(recvBuffer, 0, sizeof(recvBuffer));
@@ -291,6 +326,7 @@ std::vector<CameraInfo> Simou3CameraScan::scanBroadcast(std::string broadcastIP)
                 cameraInfo.port = senderPort;
                 cameraInfo.mode = recvMode;
                 cameraInfo.len = recvDataLen;
+                cameraInfo.isX95 = IsX95ScanReply(recvBuffer, recvLen, recvDataLen);
 
                 if (recvLen >= 18 && recvDataLen >= 10) {
                     const unsigned char* payload = reinterpret_cast<const unsigned char*>(recvBuffer + 8);
