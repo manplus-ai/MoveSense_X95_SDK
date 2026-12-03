@@ -15,14 +15,14 @@ For interfaces that return `int`, check the result as documented for each interf
 | `< 0` | Failure |
 | `-100` `SIMOU3_ERR_NOT_SUPPORTED` | Interface not supported yet |
 | `-101` `SIMOU3_ERR_ROI_INVALID` | Invalid ROI arguments (rejected by local SDK validation) |
-| `-102` `SIMOU3_ERR_ROI_REJECTED` | ROI rejected by the camera (echoed value differs from the request) |
+| `-102` `SIMOU3_ERR_ROI_REJECTED` | ROI rejected by the camera |
 | `-103` `SIMOU3_ERR_TRIGGER_MODE_INVALID` | Invalid trigger mode (rejected by local SDK validation) |
 | `-104` `SIMOU3_ERR_TRIGGER_REJECTED` | Trigger request rejected by the camera |
 | `-105` `SIMOU3_ERR_CONFIG_INVALID` | Invalid argument (network config, SN, trigger output value, etc.) |
 | `-106` `SIMOU3_ERR_STORAGE_FAILED` | The camera failed to persist the setting |
-| `-107` `SIMOU3_ERR_INFO_UNAVAILABLE` | The camera has no such information |
+| `-107` `SIMOU3_ERR_INFO_UNAVAILABLE` | Requested information is unavailable |
 | `-108` `SIMOU3_ERR_CONFIG_BUSY` | The camera is changing its network; retry later |
-| `-109` `SIMOU3_ERR_CONFIG_APPLY_FAILED` | Applying the network configuration failed |
+| `-109` `SIMOU3_ERR_CONFIG_APPLY_FAILED` | Camera failed to apply settings |
 
 ### Timeouts
 
@@ -169,6 +169,7 @@ SN accepts 1 to 63 ASCII letters, digits, underscores or hyphens without truncat
 | --- | --- | --- | --- |
 | `setStereoAutoExpo(int onoff)` | Toggle stereo auto exposure | `onoff` `1` on / `0` off | `>0` success |
 | `setStereoAutoExpoDesiredBin(int brightness)` | Set the auto-exposure target brightness | `brightness` target brightness value | `>0` success |
+| `getStereoAutoExpoDesiredBin(int& brightness)` | Read the auto-exposure target brightness | `brightness` receives the current target in the range 0–255 | `>0` success |
 | `setStereoExposure(unsigned expus)` | Set stereo exposure time | `expus` microseconds, clamped into the valid range | `>0` success |
 | `getStereoExposure(unsigned& expus)` | Read stereo exposure time | `expus` output in microseconds | `>0` success |
 | `setStereoGain(float gain)` | Set stereo gain | `gain` in gain_128 units: `128` = 1x, `2048` = 16x | `>0` success |
@@ -203,6 +204,7 @@ RGB-only streams carry no stereo exposure phase. With filtering enabled, `getFra
 | --- | --- | --- | --- |
 | `setRGBAutoExpo(int onoff)` | Toggle RGB auto exposure | `onoff` `1` on / `0` off | `>0` success |
 | `setRGBAutoExpoDesiredBin(int brightness)` | Set the auto-exposure target brightness | `brightness` target brightness value | `>0` success |
+| `getRGBAutoExpoDesiredBin(int& brightness)` | Read the auto-exposure target brightness | `brightness` receives the current target in the range 0–255 | `>0` success |
 | `setRGBExposure(unsigned expus)` | Set RGB exposure time | `expus` microseconds | `>0` success |
 | `getRGBExposure(unsigned& expus)` | Read RGB exposure time | `expus` output in microseconds | `>0` success |
 | `setRGBGain(float gain)` | Set RGB gain | `gain` in gain_128 units | `>0` success |
@@ -297,11 +299,15 @@ The SDK supports `CompressionCodec::Jpeg`.
 | Interface | Function | Returns |
 | --- | --- | --- |
 | `setStereoExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)` | Set the stereo metering region using the right master ISP | `>0` on success |
-| `getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)` | Read the stereo metering region | `>0` on success |
+| `getStereoExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)` | Read the effective stereo metering region | `>0` on success |
 | `setRgbExposureRoi(bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)` | Set the RGB metering region | `>0` on success |
 | `getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)` | Read the RGB metering region | `>0` on success |
+| `setRgbExposureRoiProjection(bool enable, double distanceM = 1.0)` | Configure RGB-to-stereo metering projection | `>0` on success |
+| `getRgbExposureRoiProjection(bool& enable, double& distanceM)` | Read the projection switch and reference distance | `>0` on success |
 
 The metering region takes effect in auto-exposure mode.
+
+Projection returns `-100` if unsupported, `-105` for invalid parameters or no valid projected region (for example, the ROI is too small), and `-109` if calibration is unavailable or the result cannot be applied or saved. Reading the projection state returns `-107` if the response contains invalid values. While projection is enabled, setting the stereo ROI manually returns `-102` and reading it returns the effective region.
 
 ## 11. DOE projector
 
@@ -334,6 +340,10 @@ Errors: -105 invalid input, -106 storage failure, -107 unavailable information, 
 | `scanCamerasAllInterfaces(...)` (static) | Static all-interface scan | `port` / `timeoutMS` | array of camera info |
 
 > On a multi-homed machine prefer `scanAllNetworkInterfaces()`: it broadcasts from each interface in turn, so it does not only find cameras on the default-route subnet.
+
+`CameraInfo::isX95` is `true` when the reply carries the `X95` tag and `false` otherwise, including replies from older X95 firmware. The scan list includes all valid replies.
+
+A positive broadcast scan timeout sets a fixed response window for each broadcast. The window starts when the request is sent.
 
 ## 14. SDK version
 

@@ -45,6 +45,7 @@ struct CameraInfo {
     std::string mac;
     std::string gateway;
     std::string netmask;
+    bool isX95 = false;
 
     CameraInfo() : ip(""), port(0), mode(0), len(0), mac(""), gateway(""), netmask("") {}
 };
@@ -71,6 +72,7 @@ struct DualExposureConfig {
     uint32_t highGain = 128;
     uint32_t lowExposureUs = 2000;
     uint32_t lowGain = 128;
+    bool fusionEnabled = false;
 };
 
 constexpr unsigned kIspLevelMin = 0;

@@ -227,6 +227,11 @@ int Simou3Camera::setStereoAutoExpoDesiredBin(int brightness)
     return mSimou3CameraSettings.setStereoAutoExpoDesiredBin(brightness);
 }
 
+int Simou3Camera::getStereoAutoExpoDesiredBin(int& brightness)
+{
+    return mSimou3CameraSettings.getStereoAutoExpoDesiredBin(brightness);
+}
+
 int Simou3Camera::setStereoMaxExposure(unsigned expus)
 {
     return mSimou3CameraSettings.setStereoMaxExposure(expus);
@@ -271,6 +276,11 @@ int Simou3Camera::setRGBAutoExpoDesiredBin(int brighness)
 {
     return mSimou3CameraSettings.setRGBAutoExpoDesiredBin(brighness);
 }
+int Simou3Camera::getRGBAutoExpoDesiredBin(int& brightness)
+{
+    return mSimou3CameraSettings.getRGBAutoExpoDesiredBin(brightness);
+}
+
 int Simou3Camera::setRGBExposure(unsigned expus)
 {
     return mSimou3CameraSettings.setRGBExposure(expus);
@@ -355,6 +365,16 @@ int Simou3Camera::setRgbExposureRoi(bool enable, unsigned x1, unsigned y1, unsig
 int Simou3Camera::getRgbExposureRoi(bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)
 {
     return mSimou3CameraSettings.getRgbExposureRoi(enable, x1, y1, x2, y2);
+}
+
+int Simou3Camera::setRgbExposureRoiProjection(bool enable, double distanceM)
+{
+    return mSimou3CameraSettings.setRgbExposureRoiProjection(enable, distanceM);
+}
+
+int Simou3Camera::getRgbExposureRoiProjection(bool& enable, double& distanceM)
+{
+    return mSimou3CameraSettings.getRgbExposureRoiProjection(enable, distanceM);
 }
 
 

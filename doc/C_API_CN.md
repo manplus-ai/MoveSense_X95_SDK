@@ -26,7 +26,7 @@
 | `-106` `MS_X95_ERR_STORAGE_FAILED`       | 相机保存配置失败                                            |
 | `-107` `MS_X95_ERR_INFO_UNAVAILABLE`     | 所需信息不可用                                              |
 | `-108` `MS_X95_ERR_CONFIG_BUSY`          | 相机正在应用网络配置                                        |
-| `-109` `MS_X95_ERR_CONFIG_APPLY_FAILED`  | 相机应用网络配置失败                                        |
+| `-109` `MS_X95_ERR_CONFIG_APPLY_FAILED`  | 相机应用配置失败                                            |
 | `-110` `MS_X95_ERR_INVALID_ARGUMENT`     | C 接口参数无效                                              |
 | `-111` `MS_X95_ERR_INVALID_HANDLE`       | 必要的句柄为空                                              |
 | `-112` `MS_X95_ERR_BUFFER_TOO_SMALL`     | 输出缓冲区过小                                              |
@@ -186,6 +186,7 @@ int main(void)
 | `ms_x95_camera_set_stereo_min_gain(ms_x95_camera_t* camera, float gain)` / `ms_x95_camera_get_stereo_min_gain(ms_x95_camera_t* camera, float* gain)`                             | 设置或读取增益下限   | `gain`，SDK 增益单位              | `>0` 成功 |
 | `ms_x95_camera_set_stereo_auto_exposure(ms_x95_camera_t* camera, int32_t onoff)`                                                                                                   | 切换自动曝光         | `onoff` 为 `0` 手动、`1` 自动 | `>0` 成功 |
 | `ms_x95_camera_set_stereo_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t brightness)`                                                                                   | 设置自动曝光目标亮度 | `brightness` 目标亮度             | `>0` 成功 |
+| `ms_x95_camera_get_stereo_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t* brightness)` | 读取自动曝光目标亮度 | `brightness` 输出当前目标亮度，范围 0～255 | `>0` 成功 |
 
 ### 5.1 高低曝光
 
@@ -218,6 +219,7 @@ int main(void)
 | `ms_x95_camera_set_rgb_min_gain(ms_x95_camera_t* camera, float gain)` / `ms_x95_camera_get_rgb_min_gain(ms_x95_camera_t* camera, float* gain)`                             | 设置或读取增益下限   | `gain`，SDK 增益单位              | `>0` 成功 |
 | `ms_x95_camera_set_rgb_auto_exposure(ms_x95_camera_t* camera, int32_t onoff)`                                                                                                | 切换自动曝光         | `onoff` 为 `0` 手动、`1` 自动 | `>0` 成功 |
 | `ms_x95_camera_set_rgb_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t brightness)`                                                                                | 设置自动曝光目标亮度 | `brightness` 目标亮度             | `>0` 成功 |
+| `ms_x95_camera_get_rgb_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t* brightness)` | 读取自动曝光目标亮度 | `brightness` 输出当前目标亮度，范围 0～255 | `>0` 成功 |
 
 增益使用 `gain_128` 单位，`128` 表示 1 倍，`2048` 表示 16 倍。
 
@@ -297,11 +299,15 @@ int main(void)
 | 接口 | 功能 | 返回值 |
 | --- | --- | --- |
 | `ms_x95_camera_set_stereo_exposure_roi(ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)` | 设置双目测光矩形，取右目主 ISP | `>0` 成功 |
-| `ms_x95_camera_get_stereo_exposure_roi(ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | 读取双目测光矩形 | `>0` 成功 |
+| `ms_x95_camera_get_stereo_exposure_roi(ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | 读取当前生效的双目测光矩形 | `>0` 成功 |
 | `ms_x95_camera_set_rgb_exposure_roi(ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)` | 设置 RGB 测光矩形 | `>0` 成功 |
 | `ms_x95_camera_get_rgb_exposure_roi(ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | 读取 RGB 测光矩形 | `>0` 成功 |
+| `ms_x95_camera_set_rgb_exposure_roi_projection(ms_x95_camera_t* camera, int32_t enable, double distance_m)` | 设置 RGB 到双目的测光区域投影 | `>0` 成功 |
+| `ms_x95_camera_get_rgb_exposure_roi_projection(ms_x95_camera_t* camera, int32_t* enable, double* distance_m)` | 读取投影开关和基准距离 | `>0` 成功 |
 
 测光区域在自动曝光时生效。
+
+投影返回 `-100` 表示相机不支持，`-105` 表示参数无效或没有有效投影区域（例如 ROI 太小），`-109` 表示标定不可用或应用、保存投影结果失败。投影状态回包内容无效时返回 `-107`。投影开启时，手动设置双目 ROI 返回 `-102`，读取接口返回当前生效的选区。
 
 ## 十一、DOE 投射器
 
@@ -333,6 +339,10 @@ int main(void)
 | `ms_x95_get_network_interfaces(ms_x95_interface_list_t** out)`                                                                                                                                                            | 枚举本机网卡                               | `out` 输出网卡列表                                                    | `>0` 成功             |
 
 通过 `out` 得到的列表均需释放，包括空列表。已复制的条目可在释放列表后继续使用。
+
+`ms_x95_camera_info_t.is_x95` 在回包带有 `X95` 标识时为 `1`，其他回包（含旧版 X95 固件）为 `0`。扫描列表保留全部有效响应。
+
+广播扫描的超时大于 0 时，每次发出广播后开始一个固定的收包窗口，收到回包不会延长窗口。
 
 ## 十四、SDK 版本
 

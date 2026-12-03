@@ -21,6 +21,7 @@ public:
     int sendBlock(const void* buf, int len);
 
     bool openUdp(int recvTimeoutMs = 0);
+    bool setReceiveTimeout(int timeoutMs);
     bool enableBroadcast();
     bool bindTo(const std::string& ip, int port = 0);
     int sendTo(const std::string& ip, int port, const void* buf, int len);

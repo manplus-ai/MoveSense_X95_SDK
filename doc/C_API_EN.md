@@ -26,7 +26,7 @@ For interfaces that return `int`, check the result as documented for each interf
 | `-106` `MS_X95_ERR_STORAGE_FAILED` | Camera failed to persist the setting |
 | `-107` `MS_X95_ERR_INFO_UNAVAILABLE` | Requested information is unavailable |
 | `-108` `MS_X95_ERR_CONFIG_BUSY` | Camera is applying network settings |
-| `-109` `MS_X95_ERR_CONFIG_APPLY_FAILED` | Camera failed to apply network settings |
+| `-109` `MS_X95_ERR_CONFIG_APPLY_FAILED` | Camera failed to apply settings |
 | `-110` `MS_X95_ERR_INVALID_ARGUMENT` | Invalid C argument |
 | `-111` `MS_X95_ERR_INVALID_HANDLE` | Required handle is null |
 | `-112` `MS_X95_ERR_BUFFER_TOO_SMALL` | Output buffer is too small |
@@ -185,6 +185,7 @@ String outputs use a caller-owned `buffer` and `capacity` in bytes. Pass `requir
 | `ms_x95_camera_set_stereo_min_gain(ms_x95_camera_t* camera, float gain)` / `ms_x95_camera_get_stereo_min_gain(ms_x95_camera_t* camera, float* gain)` | Set or read the lower gain limit | `gain` in SDK gain units | `>0` on success |
 | `ms_x95_camera_set_stereo_auto_exposure(ms_x95_camera_t* camera, int32_t onoff)` | Switch auto exposure | `onoff` `0` manual, `1` auto | `>0` on success |
 | `ms_x95_camera_set_stereo_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t brightness)` | Set the auto exposure brightness target | `brightness` target value | `>0` on success |
+| `ms_x95_camera_get_stereo_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t* brightness)` | Read the auto exposure brightness target | `brightness` receives the current target in the range 0–255 | `>0` on success |
 
 ### 5.1 Dual exposure
 
@@ -217,6 +218,7 @@ RGB-only streams carry no stereo exposure phase. With filtering enabled, `ms_x95
 | `ms_x95_camera_set_rgb_min_gain(ms_x95_camera_t* camera, float gain)` / `ms_x95_camera_get_rgb_min_gain(ms_x95_camera_t* camera, float* gain)` | Set or read the lower gain limit | `gain` in SDK gain units | `>0` on success |
 | `ms_x95_camera_set_rgb_auto_exposure(ms_x95_camera_t* camera, int32_t onoff)` | Switch auto exposure | `onoff` `0` manual, `1` auto | `>0` on success |
 | `ms_x95_camera_set_rgb_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t brightness)` | Set the auto exposure brightness target | `brightness` target value | `>0` on success |
+| `ms_x95_camera_get_rgb_auto_exposure_brightness(ms_x95_camera_t* camera, int32_t* brightness)` | Read the auto exposure brightness target | `brightness` receives the current target in the range 0–255 | `>0` on success |
 
 Gain is in `gain_128` units. A value of `128` represents 1× and `2048` represents 16×.
 
@@ -297,11 +299,15 @@ The SDK supports `MS_X95_COMPRESSION_JPEG`.
 | Interface | Function | Returns |
 | --- | --- | --- |
 | `ms_x95_camera_set_stereo_exposure_roi(ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)` | Set the stereo metering region using the right master ISP | `>0` on success |
-| `ms_x95_camera_get_stereo_exposure_roi(ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | Read the stereo metering region | `>0` on success |
+| `ms_x95_camera_get_stereo_exposure_roi(ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | Read the effective stereo metering region | `>0` on success |
 | `ms_x95_camera_set_rgb_exposure_roi(ms_x95_camera_t* camera, int32_t enable, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)` | Set the RGB metering region | `>0` on success |
 | `ms_x95_camera_get_rgb_exposure_roi(ms_x95_camera_t* camera, int32_t* enable, uint32_t* x1, uint32_t* y1, uint32_t* x2, uint32_t* y2)` | Read the RGB metering region | `>0` on success |
+| `ms_x95_camera_set_rgb_exposure_roi_projection(ms_x95_camera_t* camera, int32_t enable, double distance_m)` | Configure RGB-to-stereo metering projection | `>0` on success |
+| `ms_x95_camera_get_rgb_exposure_roi_projection(ms_x95_camera_t* camera, int32_t* enable, double* distance_m)` | Read the projection switch and reference distance | `>0` on success |
 
 The metering region takes effect in auto-exposure mode.
+
+Projection returns `-100` if unsupported, `-105` for invalid parameters or no valid projected region (for example, the ROI is too small), and `-109` if calibration is unavailable or the result cannot be applied or saved. Reading the projection state returns `-107` if the response contains invalid values. While projection is enabled, setting the stereo ROI manually returns `-102` and reading it returns the effective region.
 
 ## 11. DOE projector
 
@@ -333,6 +339,10 @@ After a timeout or disconnection during a write, reconnect using the configured 
 | `ms_x95_get_network_interfaces(ms_x95_interface_list_t** out)` | Enumerate local network interfaces | `out` receives the interface list | `>0` on success |
 
 Release each list returned through `out`, including empty lists. A copied entry is independent of the list.
+
+`ms_x95_camera_info_t.is_x95` is `1` when the reply carries the `X95` tag and `0` otherwise, including replies from older X95 firmware. The scan list includes all valid replies.
+
+A positive broadcast scan timeout sets a fixed response window for each broadcast. The window starts when the request is sent.
 
 ## 14. SDK version
 
