@@ -18,6 +18,20 @@ namespace movesense {
 namespace {
 
 constexpr int kTcpTimeoutMs = 5000;
+#ifdef _WIN32
+constexpr int kSendFlags = 0;
+#else
+constexpr int kSendFlags = MSG_NOSIGNAL;
+#endif
+
+bool isInterrupted(int error)
+{
+#ifdef _WIN32
+    return error == WSAEINTR;
+#else
+    return error == EINTR;
+#endif
+}
 
 bool setSocketBlocking(socket_t sock, bool blocking)
 {
@@ -107,11 +121,17 @@ int Simou3Net::recvBlock(void* buf, int len)
     while (1) {
         int n = recv(mSock, reinterpret_cast<char*>(p) + (len - need), need, 0);
         if (n < 0) {
-            simou3_log("recvBlock -1, ERROR: " + std::to_string(GET_SOCKET_ERROR()));
+            int error = GET_SOCKET_ERROR();
+            if (isInterrupted(error)) {
+                continue;
+            }
+            simou3_log("recvBlock -1, ERROR: " + std::to_string(error));
+            closeSock();
             return -1;
         }
         if (n == 0) {
-            simou3_log("recvBlock -2, ERROR: " + std::to_string(GET_SOCKET_ERROR()));
+            simou3_log("recvBlock -2, peer closed");
+            closeSock();
             return -2;
         }
         need -= n;
@@ -197,13 +217,19 @@ int Simou3Net::sendBlock(const void* buf, int len)
     int need = len;
     const unsigned char* p = static_cast<const unsigned char*>(buf);
     while (1) {
-        int n = send(mSock, reinterpret_cast<const char*>(p) + (len - need), need, 0);
+        int n = send(mSock, reinterpret_cast<const char*>(p) + (len - need), need, kSendFlags);
         if (n < 0) {
-            simou3_log("sendBlock -1");
+            int error = GET_SOCKET_ERROR();
+            if (isInterrupted(error)) {
+                continue;
+            }
+            simou3_log("sendBlock -1, ERROR: " + std::to_string(error));
+            closeSock();
             return -1;
         }
         if (n == 0) {
             simou3_log("sendBlock -2");
+            closeSock();
             return -2;
         }
         need -= n;

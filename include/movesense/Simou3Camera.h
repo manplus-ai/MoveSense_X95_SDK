@@ -8,6 +8,7 @@
 #include "Simou3CameraTransfer.h"
 #include "Simou3Types.h"
 
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,8 @@ public:
     int getDualExposureEnabled(bool& enable);
     int setDualExposureConfig(const DualExposureConfig& config);
     int getDualExposureConfig(DualExposureConfig& config);
+    int setDepthConfig(DepthMatchGroup group, const DepthMatchConfig& config);
+    int getDepthConfig(DepthMatchGroup group, DepthMatchConfig& config);
     int setRgbCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg);
     int getRgbCompression(bool& enabled, CompressionCodec& codec);
     int setStereoCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg);
@@ -173,6 +176,8 @@ public:
     static std::vector<CameraInfo> scanCamerasAllInterfaces(int port = 5004, int timeoutMS = 2000);
 
 private:
+    int OpenSettings();
+    int CloseSettings();
     void ApplyDualExposureFilter();
     bool RefreshDualExposureFilter();
 
@@ -182,6 +187,7 @@ private:
 
     std::string mIp;
     int mTransferMode;
+    std::mutex mSettingsStateMutex;
     bool mAutoTrigger = false;
     bool mDualExposureEnabled = false;
     bool mHasOpenedStream = false;

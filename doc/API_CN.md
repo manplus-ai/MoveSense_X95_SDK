@@ -26,7 +26,10 @@
 
 ### 超时
 
-TCP 连接、发送、接收统一设 5 秒超时。控制通道(5002)上的请求-响应超时即返回失败(`<= 0`)。数据通道(5001)上 5 秒收不到数据只记一条日志并继续等待,不会断开连接;只有调用 `closeCamera` 或相机主动断开才会结束接收。
+TCP 连接和收发超时均为 5 秒。
+
+- 控制通道(5002):同步执行,支持多线程调用。失败返回 `<= 0`,下次调用时自动重连;重连后仍失败,8 秒内的调用直接返回失败。`closeCameraSettings` 后不再重连。超时的命令可能已执行,请回读确认。
+- 数据通道(5001):没有数据时一直等待,直到调用 `closeCamera` 或相机断开。
 
 ### 调用顺序
 
@@ -173,7 +176,7 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 | `getStereoExposure(unsigned& expus)`          | 读双目曝光时间     | `expus` 输出微秒                                     | `>0` 成功 |
 | `setStereoGain(float gain)`                   | 设双目增益         | `gain` 单位 gain_128:`128` = 1 倍,`2048` = 16 倍 | `>0` 成功 |
 | `getStereoGain(float& gain)`                  | 读双目增益         | `gain` 输出,同上单位                                 | `>0` 成功 |
-| `setStereoMaxExposure(unsigned expus)`        | 设曝光上限         | `expus` 微秒,钳进 `[100, 帧率上限]`                | `>0` 成功 |
+| `setStereoMaxExposure(unsigned expus)`        | 设曝光上限         | `expus` 微秒,钳进 `[1, 65535]`;实际曝光不超过当前帧率允许的上限 | `>0` 成功 |
 | `getStereoMaxExposure(unsigned& expus)`       | 读曝光上限         | `expus` 输出微秒                                     | `>0` 成功 |
 | `setStereoMinExposure(unsigned expus)`        | 设曝光下限         | `expus` 微秒                                         | `>0` 成功 |
 | `getStereoMinExposure(unsigned& expus)`       | 读曝光下限         | `expus` 输出微秒                                     | `>0` 成功 |
@@ -188,26 +191,28 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 | ----------------------------------------------------------- | ---------------- | --------------------------------------------------------------------------------- | ----------- |
 | `setDualExposureEnabled(bool enable)`                     | 设置高低曝光开关 | `true` 开启，`false` 关闭                                                     | `>0` 成功 |
 | `getDualExposureEnabled(bool& enable)`                    | 读取高低曝光开关 | `enable` 输出开关状态                                                           | `>0` 成功 |
-| `setDualExposureConfig(const DualExposureConfig& config)` | 设置高低曝光配置 | `highReference` 为 `true` 时以高曝光档为参考，为 `false` 时以低曝光档为参考 | `>0` 成功 |
+| `setDualExposureConfig(const DualExposureConfig& config)` | 设置高低曝光配置 | `highReference` 为 `true` 时以高曝光档为参考，为 `false` 时以低曝光档为参考；`fusionEnabled` 为 `true` 时每对高低曝光帧融合成一个深度结果，为 `false` 时两档交替输出，默认 `false` | `>0` 成功 / `-105` 参数非法 |
 | `getDualExposureConfig(DualExposureConfig& config)`       | 读取高低曝光配置 | 输出参考曝光档和两档曝光、增益                                                    | `>0` 成功 |
 
 曝光时间以微秒（µs）为单位，范围为 1～65535。增益用 128～2048 的编码值表示，128 对应 1 倍增益。高档的曝光时间和曝光时间乘增益的乘积都须大于低档。两档曝光过于接近时，相机可能无法区分高低曝光帧。
 
+高档的曝光时间不能超过双目曝光上限和当前帧率允许的上限，低档的曝光时间不能小于双目曝光下限。不满足时，`setDualExposureConfig` 和 `setDualExposureEnabled(true)` 返回 `-105`。
+
 `MovesenseFrame::exposurePhase()` 返回整帧的曝光档位。`DualExposurePhase::Unknown` 为未知，`Low` 为低曝光，`High` 为高曝光。取图成功后读取档位。
 
-纯 RGB 流没有双目亮暗标签。启用过滤时，带正数超时的 `getFrame` 会等到超时并返回 `false`。
+开启高低曝光且为自动触发时，`getFrame` 不返回 `Unknown` 帧。只订阅 RGB 时没有曝光档位，`getFrame` 会等到超时并返回 `false`。
 
 ## 六、RGB 曝光与增益
 
 | 接口名称                                     | 功能               | 参数含义                      | 返回值      |
 | -------------------------------------------- | ------------------ | ----------------------------- | ----------- |
-| `setRGBAutoExpo(int onoff)`                | 中目自动曝光开关   | `onoff` `1` 开 / `0` 关 | `>0` 成功 |
+| `setRGBAutoExpo(int onoff)`                | RGB 自动曝光开关   | `onoff` `1` 开 / `0` 关 | `>0` 成功 |
 | `setRGBAutoExpoDesiredBin(int brightness)` | 设自动曝光目标亮度 | `brightness` 目标亮度值     | `>0` 成功 |
 | `getRGBAutoExpoDesiredBin(int& brightness)` | 读自动曝光目标亮度 | `brightness` 输出当前目标亮度，范围 0～255 | `>0` 成功 |
-| `setRGBExposure(unsigned expus)`           | 设中目曝光时间     | `expus` 微秒                | `>0` 成功 |
-| `getRGBExposure(unsigned& expus)`          | 读中目曝光时间     | `expus` 输出微秒            | `>0` 成功 |
-| `setRGBGain(float gain)`                   | 设中目增益         | `gain` 单位 gain_128        | `>0` 成功 |
-| `getRGBGain(float& gain)`                  | 读中目增益         | `gain` 输出                 | `>0` 成功 |
+| `setRGBExposure(unsigned expus)`           | 设 RGB 曝光时间     | `expus` 微秒                | `>0` 成功 |
+| `getRGBExposure(unsigned& expus)`          | 读 RGB 曝光时间     | `expus` 输出微秒            | `>0` 成功 |
+| `setRGBGain(float gain)`                   | 设 RGB 增益         | `gain` 单位 gain_128        | `>0` 成功 |
+| `getRGBGain(float& gain)`                  | 读 RGB 增益         | `gain` 输出                 | `>0` 成功 |
 | `setRGBMaxExposure(unsigned expus)`        | 设曝光上限         | `expus` 微秒                | `>0` 成功 |
 | `getRGBMaxExposure(unsigned& expus)`       | 读曝光上限         | `expus` 输出                | `>0` 成功 |
 | `setRGBMinExposure(unsigned expus)`        | 设曝光下限         | `expus` 微秒                | `>0` 成功 |
@@ -225,8 +230,8 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 | --------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------- | ----------- |
 | `setStereoColorAdjust(bool enable, unsigned brightness, unsigned contrast, unsigned saturation, unsigned hue)`      | 设双目亮度/对比度/饱和度/色调 | `enable` 色彩调节总开关;其余四项范围 `[0,100]`,`50` 为中性 | `>0` 成功 |
 | `getStereoColorAdjust(bool& enable, unsigned& brightness, unsigned& contrast, unsigned& saturation, unsigned& hue)` | 读双目色彩参数                | 五项输出                                                         | `>0` 成功 |
-| `setRGBColorAdjust(...)`                                                                                            | 设中目色彩参数                | 同上                                                             | `>0` 成功 |
-| `getRGBColorAdjust(...)`                                                                                            | 读中目色彩参数                | 同上                                                             | `>0` 成功 |
+| `setRGBColorAdjust(...)`                                                                                            | 设 RGB 色彩参数                | 同上                                                             | `>0` 成功 |
+| `getRGBColorAdjust(...)`                                                                                            | 读 RGB 色彩参数                | 同上                                                             | `>0` 成功 |
 
 ### 7.2 锐化
 
@@ -234,8 +239,8 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 | --------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | `setStereoSharpen(bool enable, unsigned strength)`                                                      | 设双目锐化 | `enable` 锐化开关;`strength` 范围 `[0,100]`,**`50` = 相机出厂调优强度**,`0` 不锐化,`100` 约为出厂值的 2 倍 | `>0` 成功 |
 | `getStereoSharpen(bool& enable, unsigned& strength, unsigned& textureStrength, unsigned& edgeStrength)` | 读双目锐化 | 前两项同上；`textureStrength` / `edgeStrength` 为实际纹理 / 边缘锐化强度诊断值                                           | `>0` 成功 |
-| `setRGBSharpen(bool enable, unsigned strength)`                                                         | 设中目锐化 | 同上                                                                                                                         | `>0` 成功 |
-| `getRGBSharpen(...)`                                                                                    | 读中目锐化 | 同上                                                                                                                         | `>0` 成功 |
+| `setRGBSharpen(bool enable, unsigned strength)`                                                         | 设 RGB 锐化 | 同上                                                                                                                         | `>0` 成功 |
+| `getRGBSharpen(...)`                                                                                    | 读 RGB 锐化 | 同上                                                                                                                         | `>0` 成功 |
 
 > 出厂默认锐化为关闭状态。
 
@@ -247,10 +252,10 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 | `getStereoAutoWb(bool& autoMode)`                           | 读双目白平衡模式    | `autoMode` 输出                                                 | `>0` 成功 |
 | `setStereoWbGain(float rGain, float gGain, float bGain)`    | 设双目白平衡增益    | 三路增益,单位**倍数**:`1.0f` = 1 倍。范围 `[0, 15.996]` | `>0` 成功 |
 | `getStereoWbGain(float& rGain, float& gGain, float& bGain)` | 读双目白平衡增益    | 三项输出,单位倍数                                                 | `>0` 成功 |
-| `setRGBAutoWb(bool autoMode)`                               | 中目白平衡自动/手动 | 同上                                                              | `>0` 成功 |
-| `getRGBAutoWb(bool& autoMode)`                              | 读中目白平衡模式    | 同上                                                              | `>0` 成功 |
-| `setRGBWbGain(float rGain, float gGain, float bGain)`       | 设中目白平衡增益    | 同上                                                              | `>0` 成功 |
-| `getRGBWbGain(...)`                                         | 读中目白平衡增益    | 同上                                                              | `>0` 成功 |
+| `setRGBAutoWb(bool autoMode)`                               | RGB 白平衡自动/手动 | 同上                                                              | `>0` 成功 |
+| `getRGBAutoWb(bool& autoMode)`                              | 读 RGB 白平衡模式    | 同上                                                              | `>0` 成功 |
+| `setRGBWbGain(float rGain, float gGain, float bGain)`       | 设 RGB 白平衡增益    | 同上                                                              | `>0` 成功 |
+| `getRGBWbGain(...)`                                         | 读 RGB 白平衡增益    | 同上                                                              | `>0` 成功 |
 
 ## 八、标定数据
 
@@ -260,11 +265,11 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 
 | 接口名称                               | 功能                       | 参数含义                                                                                                     | 返回值      |
 | -------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------- |
-| `setFrameRate(int fps)`              | 设帧率                     | `fps` 目标帧率,有效范围 `[1,25]`,范围外相机忽略并保持原值(仍返回成功);实际上限受订阅内容与降采样状态约束 | `>0` 成功 |
+| `setFrameRate(int fps)`              | 设帧率                     | `fps` 目标帧率,有效范围 `[5,25]`,范围外相机忽略并保持原值(仍返回成功);实际上限受订阅内容与降采样状态约束 | `>0` 成功 |
 | `getFrameRate(int& fps)`             | 读帧率                     | `fps` 输出                                                                                                 | `>0` 成功 |
 | `setDownsampleMode(int mode)`        | 设降采样方式               | `0` 前降采样(算法前降分辨率)/ `1` 后降采样(发送前缩图)                                                   | `>0` 成功 |
 | `setDepthDownsample(bool onoff)`     | 深度图降采样开关           | `onoff` `true` 开启                                                                                      | `>0` 成功 |
-| `setRGBDownsample(bool onoff)`       | 中目降采样开关             | `onoff` `true` 开启                                                                                      | `>0` 成功 |
+| `setRGBDownsample(bool onoff)`       | RGB 降采样开关             | `onoff` `true` 开启                                                                                      | `>0` 成功 |
 | `setStereoDownsample(bool onoff)`    | 双目降采样开关             | `onoff` `true` 开启                                                                                      | `>0` 成功 |
 | `setChunkSize(int bytes)`            | 设 TCP 分包大小            | `bytes` 钳进 `[1024, 262144]`                                                                            | `>0` 成功 |
 | `setRegistrationSwitch(bool onoff)`  | 深度到彩色的配准开关       | `onoff` `true` 开启配准                                                                                  | `>0` 成功 |
@@ -272,7 +277,7 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 
 ### 9.1 图像压缩
 
-先打开参数通道。双目与 RGB 的开关相互独立，出厂默认均为关闭。需要原始图像时，在开流前关闭对应通道的压缩。设置在当前相机进程内生效，重启后重新加载相机配置。
+先打开参数通道。双目与 RGB 的开关相互独立，出厂默认均为关闭。需要原始图像时，在开流前关闭对应通道的压缩。
 
 | 方法                                                                                    | 说明          | 参数                          | 返回值      |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------- | ----------- |
@@ -282,6 +287,42 @@ SN 为 1～63 个 ASCII 字母、数字、下划线或连字符，不截断。�
 | `getStereoCompression(bool& enabled, CompressionCodec& codec)`                        | 读取双目压缩  | 输出配置的开关和格式          | `>0` 成功 |
 
 目前支持 `CompressionCodec::Jpeg`。
+
+### 9.2 深度匹配参数
+
+先打开参数通道。`DepthMatchGroup::PreDownsample`（`0`）为前降采样组，`DepthMatchGroup::FullResolution`（`1`）为全分辨率组，两组参数分别保存。
+
+| 方法 | 说明 | 参数 | 返回值 |
+| --- | --- | --- | --- |
+| `setDepthConfig(DepthMatchGroup group, const DepthMatchConfig& config)` | 写入一组深度匹配参数 | `config` 为该组 18 项参数 | `>0` 成功 / `-100` 相机固件不支持 / `-105` 参数非法 / `-106` 相机保存失败 / `-109` 相机应用失败 |
+| `getDepthConfig(DepthMatchGroup group, DepthMatchConfig& config)` | 读取一组深度匹配参数 | 输出该组当前参数 | `>0` 成功 / `-100` 相机固件不支持 |
+
+`DepthMatchConfig` 各字段的允许值如下，“相机配置字段”为 `RuntimeConfig.json` 中 `Dpu.match_params`（前降采样组）或 `Dpu.match_params_full`（全分辨率组）下的同名项。
+
+| 字段 | 类型 | 允许值 | 相机配置字段 |
+| --- | --- | --- | --- |
+| `isPostProc` | `bool` | `true` / `false` | `is_post_proc` |
+| `isFilterDispByConf` | `bool` | `true` / `false` | `is_filter_disp_by_conf` |
+| `isEnableDispSubpixel` | `bool` | `true` / `false` | `is_enable_disp_subpixel` |
+| `maskMode` | `DepthMaskMode` | `Mask1x1`、`Mask3x3`、`Mask5x5`、`Mask7x7`、`Mask9x9`、`Mask11x11`、`Mask13x13`、`Mask15x15`、`Mask17x17`（`0`～`8`） | `mask_mode` |
+| `speedAccuracyMode` | `DepthSpeedAccuracyMode` | `Speed`（`0`）、`Accuracy`（`1`） | `speed_accuracy_mode` |
+| `bgMode` | `DepthBackgroundMode` | `None`（`0`）、`LowLight`（`1`）、`NormalLight`（`2`）、`HighLight`（`3`） | `bg_mode` |
+| `optiMode` | `DepthOptimizationMode` | `Default`（`0`）、`Adaptive`（`1`） | `opti_mode` |
+| `dispNum` | `int` | 16、32、48、64、80、96、112、128、160、192、224 | `disp_num` |
+| `dispStartPos` | `int` | `[-224, 224]` 内的偶数，且 `dispStartPos + dispNum` 小于该组图像宽度 | `disp_start_pos` |
+| `firstPenaltyCoef` | `int` | `[0, 127]` | `first_penalty_coef` |
+| `secondPenaltyCoef` | `int` | `[0, 127]` | `second_penalty_coef` |
+| `fgInitCostZeroThr` | `int` | `[1, 16]` | `fg_init_cost_zero_thr` |
+| `localFeature` | `int` | `[0, 8]` | `local_feature` |
+| `confFilterDispThr` | `int` | `[0, 15]` | `conf_filter_disp_thr` |
+| `aggregateCoef` | `int` | `[0, 8]` | `aggregate_coef` |
+| `uniqueRatio` | `int` | `[0, 31]` | `unique_ratio` |
+| `minZ` | `int` | `[0, 65534]`，单位毫米，且小于 `maxZ` | `min_z` |
+| `maxZ` | `int` | `[1, 65535]`，单位毫米，且大于 `minZ` | `max_z` |
+
+`dispNum` 小于 128 时为 16 的倍数，不小于 128 时为 32 的倍数。
+
+`setDepthConfig` 在发送前检查组别和上表全部取值，任一项不合法即返回 `-105`，不向相机发送。`dispStartPos + dispNum` 与图像宽度的关系由相机检查。相机收到后再次检查，不合法时返回 `-105`，当前参数和 `RuntimeConfig.json` 都不修改。所改组正在使用时立即生效，图像短暂中断；否则在下次切换降采样方式时生效。
 
 ## 十、ROI
 

@@ -115,6 +115,75 @@ int toRoiStream(uint32_t value, movesense::RoiStream& stream)
     return MS_X95_OK;
 }
 
+int toDepthMatchGroup(ms_x95_depth_match_group_t value, movesense::DepthMatchGroup& group)
+{
+    if (value != MS_X95_DEPTH_MATCH_GROUP_PRE_DOWNSAMPLE && value != MS_X95_DEPTH_MATCH_GROUP_FULL_RESOLUTION) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "invalid depth match group");
+    }
+    group = static_cast<movesense::DepthMatchGroup>(value);
+    return MS_X95_OK;
+}
+
+bool isDepthSwitch(int32_t value)
+{
+    return value == 0 || value == 1;
+}
+
+int packDepthMatchConfig(const ms_x95_depth_match_config_t& source, movesense::DepthMatchConfig& target)
+{
+    if (!isDepthSwitch(source.is_post_proc) || !isDepthSwitch(source.is_filter_disp_by_conf) || !isDepthSwitch(source.is_enable_disp_subpixel)) {
+        return fail(MS_X95_ERR_CONFIG_INVALID, "invalid depth match switch");
+    }
+    if (source.mask_mode < MS_X95_DEPTH_MASK_1X1 || source.mask_mode > MS_X95_DEPTH_MASK_17X17 ||
+        source.speed_accuracy_mode < MS_X95_DEPTH_SPEED_ACCURACY_SPEED || source.speed_accuracy_mode > MS_X95_DEPTH_SPEED_ACCURACY_ACCURACY ||
+        source.bg_mode < MS_X95_DEPTH_BACKGROUND_NONE || source.bg_mode > MS_X95_DEPTH_BACKGROUND_HIGH_LIGHT ||
+        source.opti_mode < MS_X95_DEPTH_OPTIMIZATION_DEFAULT || source.opti_mode > MS_X95_DEPTH_OPTIMIZATION_ADAPTIVE) {
+        return fail(MS_X95_ERR_CONFIG_INVALID, "invalid depth match mode");
+    }
+
+    target.isPostProc = source.is_post_proc == 1;
+    target.isFilterDispByConf = source.is_filter_disp_by_conf == 1;
+    target.isEnableDispSubpixel = source.is_enable_disp_subpixel == 1;
+    target.maskMode = static_cast<movesense::DepthMaskMode>(source.mask_mode);
+    target.speedAccuracyMode = static_cast<movesense::DepthSpeedAccuracyMode>(source.speed_accuracy_mode);
+    target.bgMode = static_cast<movesense::DepthBackgroundMode>(source.bg_mode);
+    target.optiMode = static_cast<movesense::DepthOptimizationMode>(source.opti_mode);
+    target.dispNum = source.disp_num;
+    target.dispStartPos = source.disp_start_pos;
+    target.firstPenaltyCoef = source.first_penalty_coef;
+    target.secondPenaltyCoef = source.second_penalty_coef;
+    target.fgInitCostZeroThr = source.fg_init_cost_zero_thr;
+    target.localFeature = source.local_feature;
+    target.confFilterDispThr = source.conf_filter_disp_thr;
+    target.aggregateCoef = source.aggregate_coef;
+    target.uniqueRatio = source.unique_ratio;
+    target.minZ = source.min_z;
+    target.maxZ = source.max_z;
+    return MS_X95_OK;
+}
+
+void unpackDepthMatchConfig(const movesense::DepthMatchConfig& source, ms_x95_depth_match_config_t& target)
+{
+    target.is_post_proc = source.isPostProc ? 1 : 0;
+    target.is_filter_disp_by_conf = source.isFilterDispByConf ? 1 : 0;
+    target.is_enable_disp_subpixel = source.isEnableDispSubpixel ? 1 : 0;
+    target.mask_mode = static_cast<int32_t>(source.maskMode);
+    target.speed_accuracy_mode = static_cast<int32_t>(source.speedAccuracyMode);
+    target.bg_mode = static_cast<int32_t>(source.bgMode);
+    target.opti_mode = static_cast<int32_t>(source.optiMode);
+    target.disp_num = source.dispNum;
+    target.disp_start_pos = source.dispStartPos;
+    target.first_penalty_coef = source.firstPenaltyCoef;
+    target.second_penalty_coef = source.secondPenaltyCoef;
+    target.fg_init_cost_zero_thr = source.fgInitCostZeroThr;
+    target.local_feature = source.localFeature;
+    target.conf_filter_disp_thr = source.confFilterDispThr;
+    target.aggregate_coef = source.aggregateCoef;
+    target.unique_ratio = source.uniqueRatio;
+    target.min_z = source.minZ;
+    target.max_z = source.maxZ;
+}
+
 const movesense::MovesenseFrame::Plane* plane(const ms_x95_frame_t* frame, uint32_t stream)
 {
     if (!validFrame(frame) || stream > UINT8_MAX) {
@@ -704,6 +773,48 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_dual_exposure_config(ms_
             config->low_exposure_us = current.lowExposureUs;
             config->low_gain = current.lowGain;
             config->fusion_enabled = current.fusionEnabled ? 1 : 0;
+        }
+        return result;
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_depth_config(
+    ms_x95_camera_t* camera, ms_x95_depth_match_group_t group, const ms_x95_depth_match_config_t* config)
+{
+    if (!validCamera(camera) || config == nullptr) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "camera or config is null");
+    }
+    movesense::DepthMatchGroup requestedGroup = movesense::DepthMatchGroup::PreDownsample;
+    const int groupResult = toDepthMatchGroup(group, requestedGroup);
+    if (groupResult != MS_X95_OK) {
+        return groupResult;
+    }
+    return guard([&]() {
+        movesense::DepthMatchConfig requested;
+        const int packResult = packDepthMatchConfig(*config, requested);
+        if (packResult != MS_X95_OK) {
+            return packResult;
+        }
+        return camera->impl.setDepthConfig(requestedGroup, requested);
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_depth_config(
+    ms_x95_camera_t* camera, ms_x95_depth_match_group_t group, ms_x95_depth_match_config_t* config)
+{
+    if (!validCamera(camera) || config == nullptr) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "camera or config is null");
+    }
+    movesense::DepthMatchGroup requestedGroup = movesense::DepthMatchGroup::PreDownsample;
+    const int groupResult = toDepthMatchGroup(group, requestedGroup);
+    if (groupResult != MS_X95_OK) {
+        return groupResult;
+    }
+    return guard([&]() {
+        movesense::DepthMatchConfig current;
+        const int result = camera->impl.getDepthConfig(requestedGroup, current);
+        if (result > 0) {
+            unpackDepthMatchConfig(current, *config);
         }
         return result;
     });

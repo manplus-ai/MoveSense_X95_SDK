@@ -75,6 +75,47 @@ struct DualExposureConfig {
     bool fusionEnabled = false;
 };
 
+enum class DepthMatchGroup : int32_t { PreDownsample = 0, FullResolution = 1 };
+
+enum class DepthMaskMode : uint8_t {
+    Mask1x1 = 0,
+    Mask3x3 = 1,
+    Mask5x5 = 2,
+    Mask7x7 = 3,
+    Mask9x9 = 4,
+    Mask11x11 = 5,
+    Mask13x13 = 6,
+    Mask15x15 = 7,
+    Mask17x17 = 8
+};
+
+enum class DepthSpeedAccuracyMode : uint8_t { Speed = 0, Accuracy = 1 };
+
+enum class DepthBackgroundMode : uint8_t { None = 0, LowLight = 1, NormalLight = 2, HighLight = 3 };
+
+enum class DepthOptimizationMode : uint8_t { Default = 0, Adaptive = 1 };
+
+struct DepthMatchConfig {
+    bool isPostProc = false;
+    bool isFilterDispByConf = false;
+    bool isEnableDispSubpixel = false;
+    DepthMaskMode maskMode = DepthMaskMode::Mask9x9;
+    DepthSpeedAccuracyMode speedAccuracyMode = DepthSpeedAccuracyMode::Speed;
+    DepthBackgroundMode bgMode = DepthBackgroundMode::None;
+    DepthOptimizationMode optiMode = DepthOptimizationMode::Default;
+    int dispNum = 0;
+    int dispStartPos = 0;
+    int firstPenaltyCoef = 0;
+    int secondPenaltyCoef = 0;
+    int fgInitCostZeroThr = 0;
+    int localFeature = 0;
+    int confFilterDispThr = 0;
+    int aggregateCoef = 0;
+    int uniqueRatio = 0;
+    int minZ = 0;
+    int maxZ = 0;
+};
+
 constexpr unsigned kIspLevelMin = 0;
 constexpr unsigned kIspLevelMax = 100;
 constexpr float kIspWbGainMin = 0.0f;

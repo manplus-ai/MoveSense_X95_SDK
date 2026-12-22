@@ -195,25 +195,30 @@ float clampIspWbGain(float v)
     return v;
 }
 
+constexpr auto kReconnectInterval = std::chrono::seconds(8);
+
 } // namespace
 
 Simou3CameraSettings::Simou3CameraSettings(std::string ip, int port) : mIP(ip), mPort(port) {}
 
 int Simou3CameraSettings::connectToCamera()
 {
-    if (!mSock.connectTcp(mIP, mPort)) {
-        return -1;
-    }
-    return 1;
+    std::lock_guard<std::mutex> lock(mCommandMutex);
+    mAutoReconnect = mSock.connectTcp(mIP, mPort);
+    mNextReconnect = std::chrono::steady_clock::time_point();
+    return mAutoReconnect ? 1 : -1;
 }
 int Simou3CameraSettings::disconnectCamera()
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
+    mAutoReconnect = false;
     mSock.closeSock();
     return 0;
 }
 
 int Simou3CameraSettings::setTriggerMode(int mode)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     if (mode != kTriggerModeAuto && mode != kTriggerModeSoft && mode != kTriggerModeExternal) {
         return SIMOU3_ERR_TRIGGER_MODE_INVALID;
     }
@@ -237,6 +242,12 @@ int Simou3CameraSettings::setTriggerMode(int mode)
 }
 int Simou3CameraSettings::getTriggerMode(int& mode)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
+    return ReadTriggerMode(mode);
+}
+
+int Simou3CameraSettings::ReadTriggerMode(int& mode)
+{
     unsigned short cmdType = CMD_TYPE_GET_TRIGGER_MODE;
     unsigned short cmdLen = sizeof(int);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -250,6 +261,7 @@ int Simou3CameraSettings::getTriggerMode(int& mode)
 
 int Simou3CameraSettings::getCameraType(int& type)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_CAMERA_TYPE;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -281,6 +293,7 @@ int Simou3CameraSettings::getDepthUnitMm(double& unitMm)
 
 int Simou3CameraSettings::ExchangeStatusWords(unsigned short command, int32_t (&data)[6])
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     const unsigned short length = sizeof(data);
     int result = sendCmd(command, length, data);
     if (result != length + 7) {
@@ -361,6 +374,231 @@ int Simou3CameraSettings::getDualExposureConfig(DualExposureConfig& config)
     return result;
 }
 
+static constexpr unsigned short kGetDepthConfig = 0x30E0;
+static constexpr unsigned short kSetDepthConfig = 0x30E1;
+static constexpr unsigned short kDepthConfigBytes = 44;
+static constexpr int32_t kDepthConfigVersion = 1;
+static constexpr int32_t kDepthConfigStatusOk = 1;
+static constexpr int32_t kDepthConfigStatusNotSupported = 0;
+static constexpr int32_t kDepthConfigStatusSaveFailed = -4;
+static constexpr int32_t kDepthConfigStatusApplyFailed = -5;
+
+static constexpr size_t kDepthVersionOffset = 0;
+static constexpr size_t kDepthGroupOffset = 4;
+static constexpr size_t kDepthStatusOffset = 8;
+static constexpr size_t kDepthPostProcOffset = 12;
+static constexpr size_t kDepthFilterDispByConfOffset = 13;
+static constexpr size_t kDepthDispSubpixelOffset = 14;
+static constexpr size_t kDepthMaskModeOffset = 15;
+static constexpr size_t kDepthSpeedAccuracyModeOffset = 16;
+static constexpr size_t kDepthBgModeOffset = 17;
+static constexpr size_t kDepthOptiModeOffset = 18;
+static constexpr size_t kDepthDispNumOffset = 20;
+static constexpr size_t kDepthDispStartPosOffset = 22;
+static constexpr size_t kDepthFirstPenaltyCoefOffset = 24;
+static constexpr size_t kDepthSecondPenaltyCoefOffset = 26;
+static constexpr size_t kDepthFgInitCostZeroThrOffset = 28;
+static constexpr size_t kDepthLocalFeatureOffset = 29;
+static constexpr size_t kDepthConfFilterDispThrOffset = 30;
+static constexpr size_t kDepthAggregateCoefOffset = 31;
+static constexpr size_t kDepthUniqueRatioOffset = 32;
+static constexpr size_t kDepthMinZOffset = 36;
+static constexpr size_t kDepthMaxZOffset = 40;
+
+static bool ValidDepthMatchGroup(DepthMatchGroup group)
+{
+    return group == DepthMatchGroup::PreDownsample || group == DepthMatchGroup::FullResolution;
+}
+
+static bool ValidDepthMatchModes(const DepthMatchConfig& config)
+{
+    return static_cast<uint8_t>(config.maskMode) <= static_cast<uint8_t>(DepthMaskMode::Mask17x17) &&
+           static_cast<uint8_t>(config.speedAccuracyMode) <= static_cast<uint8_t>(DepthSpeedAccuracyMode::Accuracy) &&
+           static_cast<uint8_t>(config.bgMode) <= static_cast<uint8_t>(DepthBackgroundMode::HighLight) &&
+           static_cast<uint8_t>(config.optiMode) <= static_cast<uint8_t>(DepthOptimizationMode::Adaptive);
+}
+
+static bool InDepthRange(int value, int minimum, int maximum)
+{
+    return value >= minimum && value <= maximum;
+}
+
+static bool ValidDepthDispNum(int value)
+{
+    static const int kDispNums[] = { 16, 32, 48, 64, 80, 96, 112, 128, 160, 192, 224 };
+    for (int dispNum : kDispNums) {
+        if (value == dispNum) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool ValidDepthMatchValues(const DepthMatchConfig& config)
+{
+    return ValidDepthDispNum(config.dispNum) && InDepthRange(config.dispStartPos, -224, 224) && config.dispStartPos % 2 == 0 &&
+           InDepthRange(config.firstPenaltyCoef, 0, 127) && InDepthRange(config.secondPenaltyCoef, 0, 127) &&
+           InDepthRange(config.fgInitCostZeroThr, 1, 16) && InDepthRange(config.localFeature, 0, 8) &&
+           InDepthRange(config.confFilterDispThr, 0, 15) && InDepthRange(config.aggregateCoef, 0, 8) && InDepthRange(config.uniqueRatio, 0, 31) &&
+           InDepthRange(config.minZ, 0, 65534) && InDepthRange(config.maxZ, 1, 65535) && config.maxZ > config.minZ;
+}
+
+static void WriteDepthInt16(unsigned char* data, size_t offset, int value)
+{
+    const int16_t wireValue = static_cast<int16_t>(value);
+    memcpy(data + offset, &wireValue, sizeof(wireValue));
+}
+
+static void WriteDepthInt32(unsigned char* data, size_t offset, int32_t value)
+{
+    memcpy(data + offset, &value, sizeof(value));
+}
+
+static int16_t ReadDepthInt16(const unsigned char* data, size_t offset)
+{
+    int16_t value = 0;
+    memcpy(&value, data + offset, sizeof(value));
+    return value;
+}
+
+static int32_t ReadDepthInt32(const unsigned char* data, size_t offset)
+{
+    int32_t value = 0;
+    memcpy(&value, data + offset, sizeof(value));
+    return value;
+}
+
+static void PackDepthMatchConfig(DepthMatchGroup group, const DepthMatchConfig& config, unsigned char* data)
+{
+    memset(data, 0, kDepthConfigBytes);
+    WriteDepthInt32(data, kDepthVersionOffset, kDepthConfigVersion);
+    WriteDepthInt32(data, kDepthGroupOffset, static_cast<int32_t>(group));
+
+    data[kDepthPostProcOffset] = config.isPostProc ? 1 : 0;
+    data[kDepthFilterDispByConfOffset] = config.isFilterDispByConf ? 1 : 0;
+    data[kDepthDispSubpixelOffset] = config.isEnableDispSubpixel ? 1 : 0;
+    data[kDepthMaskModeOffset] = static_cast<unsigned char>(config.maskMode);
+    data[kDepthSpeedAccuracyModeOffset] = static_cast<unsigned char>(config.speedAccuracyMode);
+    data[kDepthBgModeOffset] = static_cast<unsigned char>(config.bgMode);
+    data[kDepthOptiModeOffset] = static_cast<unsigned char>(config.optiMode);
+
+    WriteDepthInt16(data, kDepthDispNumOffset, config.dispNum);
+    WriteDepthInt16(data, kDepthDispStartPosOffset, config.dispStartPos);
+    WriteDepthInt16(data, kDepthFirstPenaltyCoefOffset, config.firstPenaltyCoef);
+    WriteDepthInt16(data, kDepthSecondPenaltyCoefOffset, config.secondPenaltyCoef);
+
+    data[kDepthFgInitCostZeroThrOffset] = static_cast<unsigned char>(config.fgInitCostZeroThr);
+    data[kDepthLocalFeatureOffset] = static_cast<unsigned char>(config.localFeature);
+    data[kDepthConfFilterDispThrOffset] = static_cast<unsigned char>(config.confFilterDispThr);
+    data[kDepthAggregateCoefOffset] = static_cast<unsigned char>(config.aggregateCoef);
+    data[kDepthUniqueRatioOffset] = static_cast<unsigned char>(config.uniqueRatio);
+
+    WriteDepthInt32(data, kDepthMinZOffset, config.minZ);
+    WriteDepthInt32(data, kDepthMaxZOffset, config.maxZ);
+}
+
+static int DepthConfigStatusToError(int32_t status)
+{
+    if (status == kDepthConfigStatusSaveFailed) {
+        return SIMOU3_ERR_STORAGE_FAILED;
+    }
+    if (status == kDepthConfigStatusApplyFailed) {
+        return SIMOU3_ERR_CONFIG_APPLY_FAILED;
+    }
+    return SIMOU3_ERR_CONFIG_INVALID;
+}
+
+static bool UnpackDepthMatchConfig(const unsigned char* data, DepthMatchConfig& config)
+{
+    DepthMatchConfig current;
+    current.isPostProc = data[kDepthPostProcOffset] != 0;
+    current.isFilterDispByConf = data[kDepthFilterDispByConfOffset] != 0;
+    current.isEnableDispSubpixel = data[kDepthDispSubpixelOffset] != 0;
+    current.maskMode = static_cast<DepthMaskMode>(data[kDepthMaskModeOffset]);
+    current.speedAccuracyMode = static_cast<DepthSpeedAccuracyMode>(data[kDepthSpeedAccuracyModeOffset]);
+    current.bgMode = static_cast<DepthBackgroundMode>(data[kDepthBgModeOffset]);
+    current.optiMode = static_cast<DepthOptimizationMode>(data[kDepthOptiModeOffset]);
+
+    current.dispNum = ReadDepthInt16(data, kDepthDispNumOffset);
+    current.dispStartPos = ReadDepthInt16(data, kDepthDispStartPosOffset);
+    current.firstPenaltyCoef = ReadDepthInt16(data, kDepthFirstPenaltyCoefOffset);
+    current.secondPenaltyCoef = ReadDepthInt16(data, kDepthSecondPenaltyCoefOffset);
+
+    current.fgInitCostZeroThr = data[kDepthFgInitCostZeroThrOffset];
+    current.localFeature = data[kDepthLocalFeatureOffset];
+    current.confFilterDispThr = data[kDepthConfFilterDispThrOffset];
+    current.aggregateCoef = data[kDepthAggregateCoefOffset];
+    current.uniqueRatio = data[kDepthUniqueRatioOffset];
+
+    current.minZ = ReadDepthInt32(data, kDepthMinZOffset);
+    current.maxZ = ReadDepthInt32(data, kDepthMaxZOffset);
+    if (!ValidDepthMatchModes(current)) {
+        return false;
+    }
+
+    config = current;
+    return true;
+}
+
+int Simou3CameraSettings::ExchangeDepthConfig(unsigned short command, DepthMatchGroup group, unsigned char* data)
+{
+    std::lock_guard<std::mutex> lock(mCommandMutex);
+    int result = sendCmd(command, kDepthConfigBytes, data);
+    if (result != kDepthConfigBytes + 7) {
+        return result <= 0 ? result : -1;
+    }
+    result = mSock.recvBlock(data, kDepthConfigBytes);
+    if (result != kDepthConfigBytes) {
+        return result <= 0 ? result : -1;
+    }
+
+    const int32_t status = ReadDepthInt32(data, kDepthStatusOffset);
+    if (status == kDepthConfigStatusNotSupported) {
+        simou3_log("depth config: command not supported by camera firmware");
+        return SIMOU3_ERR_NOT_SUPPORTED;
+    }
+    if (status != kDepthConfigStatusOk) {
+        simou3_log("depth config: camera returned status " + std::to_string(status));
+        return DepthConfigStatusToError(status);
+    }
+    if (ReadDepthInt32(data, kDepthVersionOffset) != kDepthConfigVersion || ReadDepthInt32(data, kDepthGroupOffset) != static_cast<int32_t>(group)) {
+        simou3_log("depth config: reply version or group mismatch");
+        return SIMOU3_ERR_INFO_UNAVAILABLE;
+    }
+    return result;
+}
+
+int Simou3CameraSettings::setDepthConfig(DepthMatchGroup group, const DepthMatchConfig& config)
+{
+    if (!ValidDepthMatchGroup(group) || !ValidDepthMatchModes(config) || !ValidDepthMatchValues(config)) {
+        simou3_log("depth config: invalid group or parameter value");
+        return SIMOU3_ERR_CONFIG_INVALID;
+    }
+
+    unsigned char data[kDepthConfigBytes] = {};
+    PackDepthMatchConfig(group, config, data);
+    return ExchangeDepthConfig(kSetDepthConfig, group, data);
+}
+
+int Simou3CameraSettings::getDepthConfig(DepthMatchGroup group, DepthMatchConfig& config)
+{
+    if (!ValidDepthMatchGroup(group)) {
+        return SIMOU3_ERR_CONFIG_INVALID;
+    }
+
+    unsigned char data[kDepthConfigBytes] = {};
+    WriteDepthInt32(data, kDepthVersionOffset, kDepthConfigVersion);
+    WriteDepthInt32(data, kDepthGroupOffset, static_cast<int32_t>(group));
+    const int result = ExchangeDepthConfig(kGetDepthConfig, group, data);
+    if (result <= 0) {
+        return result;
+    }
+    if (!UnpackDepthMatchConfig(data, config)) {
+        return SIMOU3_ERR_INFO_UNAVAILABLE;
+    }
+    return result;
+}
+
 static constexpr unsigned short kSetRgbCompression = 0x2077;
 static constexpr unsigned short kGetRgbCompression = 0x2078;
 static constexpr unsigned short kSetStereoCompression = 0x2079;
@@ -411,6 +649,7 @@ int Simou3CameraSettings::getStereoCompression(bool& enabled, CompressionCodec& 
 
 int Simou3CameraSettings::setTriggerOut(int out)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     if (out != 0 && out != 1) {
         return SIMOU3_ERR_CONFIG_INVALID;
     }
@@ -431,7 +670,7 @@ int Simou3CameraSettings::setTriggerOut(int out)
     }
     if (out == 1 && current == 0) {
         int mode = -1;
-        int modeRet = getTriggerMode(mode);
+        int modeRet = ReadTriggerMode(mode);
         if (modeRet > 0 && mode == kTriggerModeExternal) {
             return ret;
         }
@@ -441,6 +680,7 @@ int Simou3CameraSettings::setTriggerOut(int out)
 
 int Simou3CameraSettings::getTriggerOut(int& out)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     const unsigned short cmdLen = sizeof(out);
     int ret = sendGetCmd(CMD_TYPE_GET_TRIGGER_OUT, cmdLen);
     if (ret <= 0) {
@@ -461,6 +701,7 @@ int Simou3CameraSettings::getTriggerOut(int& out)
 
 int Simou3CameraSettings::triggerFrame()
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_TRIGGER_FRAME;
     unsigned short cmdLen = sizeof(int);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -481,6 +722,7 @@ int Simou3CameraSettings::triggerFrame()
 
 int Simou3CameraSettings::setStereoExposure(unsigned expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_EXPOSURE_STEREO;
     unsigned short cmdLen = sizeof(unsigned);
 
@@ -496,6 +738,7 @@ int Simou3CameraSettings::setStereoExposure(unsigned expus)
 
 int Simou3CameraSettings::getStereoExposure(unsigned& expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_EXPOSURE_STEREO;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -509,6 +752,7 @@ int Simou3CameraSettings::getStereoExposure(unsigned& expus)
 
 int Simou3CameraSettings::setStereoGain(float gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_GAIN_STEREO;
     unsigned short cmdLen = sizeof(float);
     int ret = sendCmd(cmdType, cmdLen, &gain);
@@ -521,6 +765,7 @@ int Simou3CameraSettings::setStereoGain(float gain)
 }
 int Simou3CameraSettings::getStereoGain(float& gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_GAIN_STEREO;
     unsigned short cmdLen = sizeof(float);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -534,6 +779,7 @@ int Simou3CameraSettings::getStereoGain(float& gain)
 
 int Simou3CameraSettings::setStereoMaxExposure(unsigned expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_MAX_EXPOSURE_STEREO;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendCmd(cmdType, cmdLen, &expus);
@@ -545,6 +791,7 @@ int Simou3CameraSettings::setStereoMaxExposure(unsigned expus)
 }
 int Simou3CameraSettings::getStereoMaxExposure(unsigned& expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_MAX_EXPOSURE_STEREO;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -558,6 +805,7 @@ int Simou3CameraSettings::getStereoMaxExposure(unsigned& expus)
 
 int Simou3CameraSettings::setStereoMinExposure(unsigned expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_MIN_EXPOSURE_STEREO;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendCmd(cmdType, cmdLen, &expus);
@@ -569,6 +817,7 @@ int Simou3CameraSettings::setStereoMinExposure(unsigned expus)
 }
 int Simou3CameraSettings::getStereoMinExposure(unsigned& expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_MIN_EXPOSURE_STEREO;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -582,6 +831,7 @@ int Simou3CameraSettings::getStereoMinExposure(unsigned& expus)
 
 int Simou3CameraSettings::setStereoMaxGain(float gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_MAX_GAIN_STEREO;
     unsigned short cmdLen = sizeof(float);
     int ret = sendCmd(cmdType, cmdLen, &gain);
@@ -593,6 +843,7 @@ int Simou3CameraSettings::setStereoMaxGain(float gain)
 }
 int Simou3CameraSettings::getStereoMaxGain(float& gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_MAX_GAIN_STEREO;
     unsigned short cmdLen = sizeof(float);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -606,6 +857,7 @@ int Simou3CameraSettings::getStereoMaxGain(float& gain)
 
 int Simou3CameraSettings::setStereoMinGain(float gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_MIN_GAIN_STEREO;
     unsigned short cmdLen = sizeof(float);
     int ret = sendCmd(cmdType, cmdLen, &gain);
@@ -617,6 +869,7 @@ int Simou3CameraSettings::setStereoMinGain(float gain)
 }
 int Simou3CameraSettings::getStereoMinGain(float& gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_MIN_GAIN_STEREO;
     unsigned short cmdLen = sizeof(float);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -630,6 +883,7 @@ int Simou3CameraSettings::getStereoMinGain(float& gain)
 
 int Simou3CameraSettings::setStereoAutoExpo(int onoff)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_AE_SWITCH_STEREO;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendCmd(cmdType, cmdLen, &onoff);
@@ -641,6 +895,7 @@ int Simou3CameraSettings::setStereoAutoExpo(int onoff)
 }
 int Simou3CameraSettings::setStereoAutoExpoDesiredBin(int brightness)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_AE_DESIRED_BIN_STEREO;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendCmd(cmdType, cmdLen, &brightness);
@@ -671,6 +926,7 @@ int Simou3CameraSettings::getStereoAutoExpoDesiredBin(int& brightness)
 
 int Simou3CameraSettings::setRGBAutoExpo(int onoff)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_AE_SWITCH_RGB;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendCmd(cmdType, cmdLen, &onoff);
@@ -683,6 +939,7 @@ int Simou3CameraSettings::setRGBAutoExpo(int onoff)
 }
 int Simou3CameraSettings::setRGBAutoExpoDesiredBin(int brighness)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_AE_DESIRED_BIN_RGB;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendCmd(cmdType, cmdLen, &brighness);
@@ -700,6 +957,7 @@ int Simou3CameraSettings::getRGBAutoExpoDesiredBin(int& brightness)
 
 int Simou3CameraSettings::setRGBExposure(unsigned expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_EXPOSURE_RGB;
     unsigned short cmdLen = sizeof(float);
     int ret = sendCmd(cmdType, cmdLen, &expus);
@@ -712,6 +970,7 @@ int Simou3CameraSettings::setRGBExposure(unsigned expus)
 }
 int Simou3CameraSettings::getRGBExposure(unsigned& expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_EXPOSURE_RGB;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -724,6 +983,7 @@ int Simou3CameraSettings::getRGBExposure(unsigned& expus)
 }
 int Simou3CameraSettings::setRGBGain(float gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_GAIN_RGB;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendCmd(cmdType, cmdLen, &gain);
@@ -736,6 +996,7 @@ int Simou3CameraSettings::setRGBGain(float gain)
 }
 int Simou3CameraSettings::getRGBGain(float& gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_GAIN_RGB;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -748,6 +1009,7 @@ int Simou3CameraSettings::getRGBGain(float& gain)
 }
 int Simou3CameraSettings::setRGBMaxExposure(unsigned expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_MAX_EXPOSURE_RGB;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendCmd(cmdType, cmdLen, &expus);
@@ -759,6 +1021,7 @@ int Simou3CameraSettings::setRGBMaxExposure(unsigned expus)
 }
 int Simou3CameraSettings::getRGBMaxExposure(unsigned& expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_MAX_EXPOSURE_RGB;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -771,6 +1034,7 @@ int Simou3CameraSettings::getRGBMaxExposure(unsigned& expus)
 }
 int Simou3CameraSettings::setRGBMinExposure(unsigned expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_MIN_EXPOSURE_RGB;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendCmd(cmdType, cmdLen, &expus);
@@ -782,6 +1046,7 @@ int Simou3CameraSettings::setRGBMinExposure(unsigned expus)
 }
 int Simou3CameraSettings::getRGBMinExposure(unsigned& expus)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_MIN_EXPOSURE_RGB;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -794,6 +1059,7 @@ int Simou3CameraSettings::getRGBMinExposure(unsigned& expus)
 }
 int Simou3CameraSettings::setRGBMaxGain(float gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_MAX_GAIN_RGB;
     unsigned short cmdLen = sizeof(float);
     int ret = sendCmd(cmdType, cmdLen, &gain);
@@ -805,6 +1071,7 @@ int Simou3CameraSettings::setRGBMaxGain(float gain)
 }
 int Simou3CameraSettings::getRGBMaxGain(float& gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_MAX_GAIN_RGB;
     unsigned short cmdLen = sizeof(float);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -817,6 +1084,7 @@ int Simou3CameraSettings::getRGBMaxGain(float& gain)
 }
 int Simou3CameraSettings::setRGBMinGain(float gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_MIN_GAIN_RGB;
     unsigned short cmdLen = sizeof(float);
     int ret = sendCmd(cmdType, cmdLen, &gain);
@@ -828,6 +1096,7 @@ int Simou3CameraSettings::setRGBMinGain(float gain)
 }
 int Simou3CameraSettings::getRGBMinGain(float& gain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_MIN_GAIN_RGB;
     unsigned short cmdLen = sizeof(float);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -841,6 +1110,7 @@ int Simou3CameraSettings::getRGBMinGain(float& gain)
 
 int Simou3CameraSettings::setDOEPower(unsigned power)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     if (power > 255) {
         power = 255;
     }
@@ -856,6 +1126,7 @@ int Simou3CameraSettings::setDOEPower(unsigned power)
 }
 int Simou3CameraSettings::getDOEPower(unsigned& power)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_DOE_POWER;
     unsigned short cmdLen = sizeof(unsigned);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -886,6 +1157,7 @@ int Simou3CameraSettings::checkRoi(unsigned x1, unsigned y1, unsigned x2, unsign
 
 int Simou3CameraSettings::setRoi(unsigned stream, bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     if (stream > 5u) {
         return SIMOU3_ERR_NOT_SUPPORTED;
     }
@@ -917,6 +1189,7 @@ int Simou3CameraSettings::setRoi(unsigned stream, bool enable, unsigned x1, unsi
 
 int Simou3CameraSettings::getRoi(unsigned stream, bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     if (stream > 5u) {
         return SIMOU3_ERR_NOT_SUPPORTED;
     }
@@ -1036,6 +1309,7 @@ int Simou3CameraSettings::getRgbExposureRoiProjection(bool& enable, double& dist
 int Simou3CameraSettings::getColorAdjust(
     IspChannel channel, bool& enable, unsigned& brightness, unsigned& contrast, unsigned& saturation, unsigned& hue)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     uint32_t req[5] = { 0, 0, 0, 0, 0 };
     uint32_t rep[5] = { 0, 0, 0, 0, 0 };
     unsigned short cmdType = (channel == IspChannel::Rgb) ? CMD_TYPE_GET_COLOR_ADJUST_RGB : CMD_TYPE_GET_COLOR_ADJUST_STEREO;
@@ -1058,6 +1332,7 @@ int Simou3CameraSettings::getColorAdjust(
 
 int Simou3CameraSettings::getSharpen(IspChannel channel, bool& enable, unsigned& strength, unsigned& textureStrength, unsigned& edgeStrength)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     uint32_t req[4] = { 0, 0, 0, 0 };
     uint32_t rep[4] = { 0, 0, 0, 0 };
     unsigned short cmdType = (channel == IspChannel::Rgb) ? CMD_TYPE_GET_SHARPEN_RGB : CMD_TYPE_GET_SHARPEN_STEREO;
@@ -1079,6 +1354,7 @@ int Simou3CameraSettings::getSharpen(IspChannel channel, bool& enable, unsigned&
 
 int Simou3CameraSettings::getWhiteBalanceAuto(IspChannel channel, bool& autoMode)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     uint32_t req[1] = { 0 };
     uint32_t rep[1] = { 0 };
     unsigned short cmdType = (channel == IspChannel::Rgb) ? CMD_TYPE_GET_WB_AUTO_RGB : CMD_TYPE_GET_WB_AUTO_STEREO;
@@ -1097,6 +1373,7 @@ int Simou3CameraSettings::getWhiteBalanceAuto(IspChannel channel, bool& autoMode
 
 int Simou3CameraSettings::getWhiteBalanceGain(IspChannel channel, float& rGain, float& gGain, float& bGain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     uint32_t req[3] = { 0, 0, 0 };
     uint32_t rep[3] = { 0, 0, 0 };
     unsigned short cmdType = (channel == IspChannel::Rgb) ? CMD_TYPE_GET_WB_GAIN_RGB : CMD_TYPE_GET_WB_GAIN_STEREO;
@@ -1117,6 +1394,7 @@ int Simou3CameraSettings::getWhiteBalanceGain(IspChannel channel, float& rGain, 
 
 int Simou3CameraSettings::setColorAdjust(IspChannel channel, bool enable, unsigned brightness, unsigned contrast, unsigned saturation, unsigned hue)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     uint32_t req[5] = { enable ? 1u : 0u, clampIspLevel(brightness), clampIspLevel(contrast), clampIspLevel(saturation), clampIspLevel(hue) };
     uint32_t rep[5] = { 0, 0, 0, 0, 0 };
     unsigned short cmdType = (channel == IspChannel::Rgb) ? CMD_TYPE_SET_COLOR_ADJUST_RGB : CMD_TYPE_SET_COLOR_ADJUST_STEREO;
@@ -1131,6 +1409,7 @@ int Simou3CameraSettings::setColorAdjust(IspChannel channel, bool enable, unsign
 
 int Simou3CameraSettings::setSharpen(IspChannel channel, bool enable, unsigned strength)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     uint32_t req[4] = { enable ? 1u : 0u, clampIspLevel(strength), 0, 0 };
     uint32_t rep[4] = { 0, 0, 0, 0 };
     unsigned short cmdType = (channel == IspChannel::Rgb) ? CMD_TYPE_SET_SHARPEN_RGB : CMD_TYPE_SET_SHARPEN_STEREO;
@@ -1145,6 +1424,7 @@ int Simou3CameraSettings::setSharpen(IspChannel channel, bool enable, unsigned s
 
 int Simou3CameraSettings::setWhiteBalanceAuto(IspChannel channel, bool autoMode)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     uint32_t req[1] = { autoMode ? 1u : 0u };
     uint32_t rep[1] = { 0 };
     unsigned short cmdType = (channel == IspChannel::Rgb) ? CMD_TYPE_SET_WB_AUTO_RGB : CMD_TYPE_SET_WB_AUTO_STEREO;
@@ -1159,6 +1439,7 @@ int Simou3CameraSettings::setWhiteBalanceAuto(IspChannel channel, bool autoMode)
 
 int Simou3CameraSettings::setWhiteBalanceGain(IspChannel channel, float rGain, float gGain, float bGain)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     uint32_t req[3] = { 0, 0, 0 };
     uint32_t rep[3] = { 0, 0, 0 };
     const float r = clampIspWbGain(rGain);
@@ -1179,6 +1460,7 @@ int Simou3CameraSettings::setWhiteBalanceGain(IspChannel channel, float rGain, f
 
 int Simou3CameraSettings::setStereoCalibData(unsigned char* data, int len)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_STEREO_CALIB_DATA;
     unsigned short cmdLen = len;
     int ret = sendCmd(cmdType, cmdLen, data);
@@ -1191,6 +1473,7 @@ int Simou3CameraSettings::setStereoCalibData(unsigned char* data, int len)
 }
 int Simou3CameraSettings::getStereoCalibData(unsigned char* data, int len)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_STEREO_CALIB_DATA;
     unsigned short cmdLen = len;
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -1204,6 +1487,7 @@ int Simou3CameraSettings::getStereoCalibData(unsigned char* data, int len)
 
 int Simou3CameraSettings::setRGBCalibData(unsigned char* data, int len)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_RGB_CALIB_DATA;
     unsigned short cmdLen = len;
     int ret = sendCmd(cmdType, cmdLen, data);
@@ -1216,6 +1500,7 @@ int Simou3CameraSettings::setRGBCalibData(unsigned char* data, int len)
 }
 int Simou3CameraSettings::getRGBCalibData(unsigned char* data, int len)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_RGB_CALIB_DATA;
     unsigned short cmdLen = len;
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -1289,6 +1574,7 @@ int Simou3CameraSettings::GetCalibrationData(unsigned short command, unsigned ch
 int Simou3CameraSettings::SetCalibrationData(
     unsigned short setCommand, unsigned short getCommand, unsigned char* data, int length, int prefixBytes, const calib::ImuCalibration* imu)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     if (!data || !imu || !imu->hasIntrinsics || length != prefixBytes) {
         return SIMOU3_ERR_CONFIG_INVALID;
     }
@@ -1363,6 +1649,7 @@ int Simou3CameraSettings::setStereoCalibData(unsigned char* data, int len, const
 
 int Simou3CameraSettings::getStereoCalibData(unsigned char* data, int len, calib::ImuCalibration* imu)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     return GetCalibrationData(CMD_TYPE_GET_STEREO_CALIB_DATA, data, len, calib::kStereoCalibBytes, imu);
 }
 
@@ -1383,11 +1670,13 @@ int Simou3CameraSettings::setRGBCalibData(unsigned char* data, int len, const ca
 
 int Simou3CameraSettings::getRGBCalibData(unsigned char* data, int len, calib::ImuCalibration* imu)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     return GetCalibrationData(CMD_TYPE_GET_RGB_CALIB_DATA, data, len, calib::kRgbCalibBytes, imu);
 }
 
 int Simou3CameraSettings::setFrameRate(int fps)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_FRAME_RATE;
     unsigned short cmdLen = sizeof(int);
     int ret = sendCmd(cmdType, cmdLen, &fps);
@@ -1400,6 +1689,7 @@ int Simou3CameraSettings::setFrameRate(int fps)
 }
 int Simou3CameraSettings::setDownsampleMode(int mode)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_DOWNSAMPLE_MODE;
     unsigned short cmdLen = sizeof(int);
     int ret = sendCmd(cmdType, cmdLen, &mode);
@@ -1411,6 +1701,7 @@ int Simou3CameraSettings::setDownsampleMode(int mode)
 }
 int Simou3CameraSettings::getFrameRate(int& fps)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_GET_FRAME_RATE;
     unsigned short cmdLen = sizeof(int);
     int ret = sendGetCmd(cmdType, cmdLen);
@@ -1424,6 +1715,7 @@ int Simou3CameraSettings::getFrameRate(int& fps)
 
 int Simou3CameraSettings::setDepthDownsample(bool onoff)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     int downsample = onoff ? 1 : 0;
     unsigned short cmdType = CMD_TYPE_SET_DEPTH_DOWNSAMPLE;
     unsigned short cmdLen = sizeof(int);
@@ -1436,6 +1728,7 @@ int Simou3CameraSettings::setDepthDownsample(bool onoff)
 }
 int Simou3CameraSettings::setRGBDownsample(bool onoff)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     int downsample = onoff ? 1 : 0;
     unsigned short cmdType = CMD_TYPE_SET_RGB_DOWNSAMPLE;
     unsigned short cmdLen = sizeof(int);
@@ -1449,6 +1742,7 @@ int Simou3CameraSettings::setRGBDownsample(bool onoff)
 
 int Simou3CameraSettings::setStereoDownsample(bool onoff)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     int downsample = onoff ? 1 : 0;
     unsigned short cmdType = CMD_TYPE_SET_STEREO_DOWNSAMPLE;
     unsigned short cmdLen = sizeof(int);
@@ -1462,6 +1756,7 @@ int Simou3CameraSettings::setStereoDownsample(bool onoff)
 
 int Simou3CameraSettings::setChunkSize(int bytes)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned int sz = static_cast<unsigned int>(bytes);
     unsigned short cmdType = CMD_TYPE_SET_CHUNK_SIZE;
     unsigned short cmdLen = sizeof(unsigned int);
@@ -1475,6 +1770,7 @@ int Simou3CameraSettings::setChunkSize(int bytes)
 
 int Simou3CameraSettings::ExchangeParameter(unsigned short command, unsigned char* data, unsigned short length)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     int result = sendCmd(command, length, data);
     if (result != length + 7) {
         return result <= 0 ? result : -1;
@@ -1655,6 +1951,7 @@ int Simou3CameraSettings::GetNetworkConfig(NetworkConfig& config)
 
 int Simou3CameraSettings::setRegistrationSwitch(bool onoff)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     unsigned short cmdType = CMD_TYPE_SET_REGISTRATION_SWITCH;
     unsigned short cmdLen = sizeof(int);
     int onoffLocal = onoff ? 1 : 0;
@@ -1668,6 +1965,7 @@ int Simou3CameraSettings::setRegistrationSwitch(bool onoff)
 
 int Simou3CameraSettings::getRegistrationSwitch(bool& onoff)
 {
+    std::lock_guard<std::mutex> lock(mCommandMutex);
     int32_t response[2] = {};
     const int sent = sendGetCmd(CMD_TYPE_GET_REGISTRATION_SWITCH, sizeof(response));
     if (sent <= 0) {
@@ -1695,6 +1993,21 @@ int Simou3CameraSettings::sendGetCmd(unsigned short cmdType, unsigned short len)
 
 int Simou3CameraSettings::sendCmd(unsigned short cmdType, unsigned short len, const void* data)
 {
+    if (mSock.valid()) {
+        mNextReconnect = std::chrono::steady_clock::time_point();
+    } else {
+        const auto now = std::chrono::steady_clock::now();
+        if (!mAutoReconnect || now < mNextReconnect) {
+            return -1;
+        }
+
+        mNextReconnect = now + kReconnectInterval;
+        if (!mSock.connectTcp(mIP, mPort)) {
+            return -1;
+        }
+        simou3_log("settings channel reconnected");
+    }
+
     std::vector<unsigned char> sendBufV(7 + len);
     unsigned char* sendBuf = sendBufV.data();
     sendBuf[0] = 'C';

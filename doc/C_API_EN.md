@@ -42,7 +42,10 @@ For interfaces that return `int`, check the result as documented for each interf
 
 ### Timeouts
 
-TCP requests use the existing SDK timeouts. On the data channel, `ms_x95_camera_get_frame` has a separate per-call wait. Its `timeout_ms` argument is described in section 2.
+TCP connect, send and receive time out after 5 seconds.
+
+- Control channel: calls are synchronous and thread-safe. After a failed call, the next call reconnects automatically; if that also fails, calls within 8 seconds fail immediately. There is no reconnection after `ms_x95_camera_close_settings`. A command that timed out may still have been executed, so read the value back.
+- Data channel: `timeout_ms` sets how long a frame fetch waits. See section 2.
 
 ### Call order
 
@@ -193,10 +196,12 @@ String outputs use a caller-owned `buffer` and `capacity` in bytes. Pass `requir
 | --- | --- | --- | --- |
 | `ms_x95_camera_set_dual_exposure_enabled(ms_x95_camera_t* camera, int32_t enable)` | Set the dual-exposure switch | `1` enables it, `0` disables it | `>0` success |
 | `ms_x95_camera_get_dual_exposure_enabled(ms_x95_camera_t* camera, int32_t* enable)` | Read the dual-exposure switch | Writes the configured switch state to `enable` | `>0` success |
-| `ms_x95_camera_set_dual_exposure_config(ms_x95_camera_t* camera, const ms_x95_dual_exposure_config_t* config)` | Set dual-exposure presets | Set `high_reference` to `MS_X95_DUAL_EXPOSURE_REFERENCE_HIGH` or `MS_X95_DUAL_EXPOSURE_REFERENCE_LOW` | `>0` success |
+| `ms_x95_camera_set_dual_exposure_config(ms_x95_camera_t* camera, const ms_x95_dual_exposure_config_t* config)` | Set dual-exposure presets | Set `high_reference` to `MS_X95_DUAL_EXPOSURE_REFERENCE_HIGH` or `MS_X95_DUAL_EXPOSURE_REFERENCE_LOW`; set `fusion_enabled` to `1` to merge each high/low pair into one depth result, or `0` to output the two phases alternately; any other value returns `-105` | `>0` success / `-105` invalid parameters |
 | `ms_x95_camera_get_dual_exposure_config(ms_x95_camera_t* camera, ms_x95_dual_exposure_config_t* config)` | Read dual-exposure presets | Outputs the reference preset, exposure times, and gains | `>0` success |
 
 Exposure times range from 1 to 65535 µs. Gain codes range from 128 to 2048, with 128 representing 1× gain. The high preset must have a longer exposure time and a greater product of exposure time and gain than the low preset. The camera may be unable to distinguish the two phases when the exposure times are too close.
+
+The high exposure time must not exceed the stereo exposure upper bound or the limit allowed by the current frame rate, and the low exposure time must not be below the stereo exposure lower bound. Otherwise `ms_x95_camera_set_dual_exposure_config`, and `ms_x95_camera_set_dual_exposure_enabled` when enabling, return `-105`.
 
 | API | Description | Parameters | Return value |
 | --- | ----------- | ---------- | ------------ |
@@ -204,7 +209,7 @@ Exposure times range from 1 to 65535 µs. Gain codes range from 128 to 2048, wit
 
 Read the phase after a successful frame fetch.
 
-RGB-only streams carry no stereo exposure phase. With filtering enabled, `ms_x95_camera_get_frame` with a positive `timeout_ms` waits until the timeout and returns `0`.
+With dual exposure enabled in auto trigger mode, `ms_x95_camera_get_frame` does not return `MS_X95_EXPOSURE_PHASE_UNKNOWN` frames. RGB-only streams have no exposure phase, so the call waits until the timeout and returns `0`.
 
 ## 6. RGB exposure and gain
 
@@ -275,7 +280,7 @@ Basic structured setters write geometry only and may invalidate the matching IMU
 
 ### 9.1 Image compression
 
-Open the settings channel first. Stereo and RGB compression can be enabled independently, and both are off by factory default. For raw images, disable compression on the relevant channel before starting the stream. Changes take effect in the running camera process. The camera reloads its configuration on restart.
+Open the settings channel first. Stereo and RGB compression can be enabled independently, and both are off by factory default. For raw images, disable compression on the relevant channel before starting the stream.
 
 | Function | Description | Parameters | Return value |
 | --- | --- | --- | --- |
@@ -285,6 +290,42 @@ Open the settings channel first. Stereo and RGB compression can be enabled indep
 | `ms_x95_camera_get_stereo_compression(ms_x95_camera_t* camera, int32_t* enabled, ms_x95_compression_codec_t* codec)` | Read stereo compression | Outputs the configured switch and codec | `>0` success |
 
 The SDK supports `MS_X95_COMPRESSION_JPEG`.
+
+### 9.2 Depth matching parameters
+
+Open the settings channel first. `MS_X95_DEPTH_MATCH_GROUP_PRE_DOWNSAMPLE` (`0`) is the pre-downsampling group and `MS_X95_DEPTH_MATCH_GROUP_FULL_RESOLUTION` (`1`) is the full-resolution group. Each group is stored separately.
+
+| Function | Description | Parameters | Return value |
+| --- | --- | --- | --- |
+| `ms_x95_camera_set_depth_config(ms_x95_camera_t* camera, ms_x95_depth_match_group_t group, const ms_x95_depth_match_config_t* config)` | Write one group of depth matching parameters | `config` holds the 18 parameters of the group | `>0` success / `-100` not supported by the camera firmware / `-105` invalid parameter / `-106` camera save failed / `-109` camera apply failed / `-110` invalid group |
+| `ms_x95_camera_get_depth_config(ms_x95_camera_t* camera, ms_x95_depth_match_group_t group, ms_x95_depth_match_config_t* config)` | Read one group of depth matching parameters | Outputs the current parameters of the group | `>0` success / `-100` not supported by the camera firmware |
+
+All fields of `ms_x95_depth_match_config_t` are `int32_t`. Their names match the items under `Dpu.match_params` (pre-downsampling group) or `Dpu.match_params_full` (full-resolution group) in `RuntimeConfig.json`. Allowed values:
+
+| Field | Allowed values |
+| --- | --- |
+| `is_post_proc` | `0` / `1` |
+| `is_filter_disp_by_conf` | `0` / `1` |
+| `is_enable_disp_subpixel` | `0` / `1` |
+| `mask_mode` | `MS_X95_DEPTH_MASK_1X1`, `_3X3`, `_5X5`, `_7X7`, `_9X9`, `_11X11`, `_13X13`, `_15X15`, `_17X17` (`0` to `8`) |
+| `speed_accuracy_mode` | `MS_X95_DEPTH_SPEED_ACCURACY_SPEED` (`0`), `MS_X95_DEPTH_SPEED_ACCURACY_ACCURACY` (`1`) |
+| `bg_mode` | `MS_X95_DEPTH_BACKGROUND_NONE` (`0`), `_LOW_LIGHT` (`1`), `_NORMAL_LIGHT` (`2`), `_HIGH_LIGHT` (`3`) |
+| `opti_mode` | `MS_X95_DEPTH_OPTIMIZATION_DEFAULT` (`0`), `MS_X95_DEPTH_OPTIMIZATION_ADAPTIVE` (`1`) |
+| `disp_num` | 16, 32, 48, 64, 80, 96, 112, 128, 160, 192, 224 |
+| `disp_start_pos` | Even number in `[-224, 224]`; `disp_start_pos + disp_num` must be less than the image width of the group |
+| `first_penalty_coef` | `[0, 127]` |
+| `second_penalty_coef` | `[0, 127]` |
+| `fg_init_cost_zero_thr` | `[1, 16]` |
+| `local_feature` | `[0, 8]` |
+| `conf_filter_disp_thr` | `[0, 15]` |
+| `aggregate_coef` | `[0, 8]` |
+| `unique_ratio` | `[0, 31]` |
+| `min_z` | `[0, 65534]` millimeters, less than `max_z` |
+| `max_z` | `[1, 65535]` millimeters, greater than `min_z` |
+
+`disp_num` is a multiple of 16 below 128 and a multiple of 32 from 128 up.
+
+`ms_x95_camera_set_depth_config` checks the group and every value in the table before sending: an invalid group returns `-110` and any other invalid value returns `-105`; in both cases nothing is sent to the camera. The camera checks `disp_start_pos + disp_num` against the image width. The camera checks the values again on receipt; if any is invalid it returns `-105` and changes neither the current parameters nor `RuntimeConfig.json`. A change to the group in use takes effect immediately with a brief image interruption; otherwise it takes effect at the next downsampling mode switch.
 
 ## 10. ROI
 

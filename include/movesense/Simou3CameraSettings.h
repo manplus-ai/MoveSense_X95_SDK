@@ -6,7 +6,9 @@
 #include "Simou3Net.h"
 #include "Simou3Types.h"
 
+#include <chrono>
 #include <cstdint>
+#include <mutex>
 #include <string>
 
 namespace movesense {
@@ -31,6 +33,8 @@ public:
     int getDualExposureEnabled(bool& enable);
     int setDualExposureConfig(const DualExposureConfig& config);
     int getDualExposureConfig(DualExposureConfig& config);
+    int setDepthConfig(DepthMatchGroup group, const DepthMatchConfig& config);
+    int getDepthConfig(DepthMatchGroup group, DepthMatchConfig& config);
     int setRgbCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg);
     int getRgbCompression(bool& enabled, CompressionCodec& codec);
     int setStereoCompression(bool enabled, CompressionCodec codec = CompressionCodec::Jpeg);
@@ -138,11 +142,16 @@ private:
     int SetCompression(unsigned short command, bool enabled, CompressionCodec codec);
     int GetCompression(unsigned short command, bool& enabled, CompressionCodec& codec);
     int ExchangeStatusWords(unsigned short command, int32_t (&data)[6]);
+    int ExchangeDepthConfig(unsigned short command, DepthMatchGroup group, unsigned char* data);
+    int ReadTriggerMode(int& mode);
     int GetAutoExpoDesiredBin(unsigned short command, int& brightness);
     int SetExposureRoi(unsigned short command, bool enable, unsigned x1, unsigned y1, unsigned x2, unsigned y2);
     int GetExposureRoi(unsigned short command, bool& enable, unsigned& x1, unsigned& y1, unsigned& x2, unsigned& y2);
     int ReadTextParameter(unsigned short command, std::string& value);
     Simou3Net mSock;
+    std::mutex mCommandMutex;
+    bool mAutoReconnect = false;
+    std::chrono::steady_clock::time_point mNextReconnect;
     int sendCmd(unsigned short cmdType, unsigned short len, const void* data);
     int sendGetCmd(unsigned short cmdType, unsigned short len);
 };

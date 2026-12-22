@@ -70,6 +70,61 @@ typedef struct ms_x95_dual_exposure_config {
     int32_t fusion_enabled;
 } ms_x95_dual_exposure_config_t;
 
+typedef enum ms_x95_depth_match_group {
+    MS_X95_DEPTH_MATCH_GROUP_PRE_DOWNSAMPLE = 0,
+    MS_X95_DEPTH_MATCH_GROUP_FULL_RESOLUTION = 1
+} ms_x95_depth_match_group_t;
+
+typedef enum ms_x95_depth_mask_mode {
+    MS_X95_DEPTH_MASK_1X1 = 0,
+    MS_X95_DEPTH_MASK_3X3 = 1,
+    MS_X95_DEPTH_MASK_5X5 = 2,
+    MS_X95_DEPTH_MASK_7X7 = 3,
+    MS_X95_DEPTH_MASK_9X9 = 4,
+    MS_X95_DEPTH_MASK_11X11 = 5,
+    MS_X95_DEPTH_MASK_13X13 = 6,
+    MS_X95_DEPTH_MASK_15X15 = 7,
+    MS_X95_DEPTH_MASK_17X17 = 8
+} ms_x95_depth_mask_mode_t;
+
+typedef enum ms_x95_depth_speed_accuracy_mode {
+    MS_X95_DEPTH_SPEED_ACCURACY_SPEED = 0,
+    MS_X95_DEPTH_SPEED_ACCURACY_ACCURACY = 1
+} ms_x95_depth_speed_accuracy_mode_t;
+
+typedef enum ms_x95_depth_background_mode {
+    MS_X95_DEPTH_BACKGROUND_NONE = 0,
+    MS_X95_DEPTH_BACKGROUND_LOW_LIGHT = 1,
+    MS_X95_DEPTH_BACKGROUND_NORMAL_LIGHT = 2,
+    MS_X95_DEPTH_BACKGROUND_HIGH_LIGHT = 3
+} ms_x95_depth_background_mode_t;
+
+typedef enum ms_x95_depth_optimization_mode {
+    MS_X95_DEPTH_OPTIMIZATION_DEFAULT = 0,
+    MS_X95_DEPTH_OPTIMIZATION_ADAPTIVE = 1
+} ms_x95_depth_optimization_mode_t;
+
+typedef struct ms_x95_depth_match_config {
+    int32_t is_post_proc;
+    int32_t is_filter_disp_by_conf;
+    int32_t is_enable_disp_subpixel;
+    int32_t mask_mode;
+    int32_t speed_accuracy_mode;
+    int32_t bg_mode;
+    int32_t opti_mode;
+    int32_t disp_num;
+    int32_t disp_start_pos;
+    int32_t first_penalty_coef;
+    int32_t second_penalty_coef;
+    int32_t fg_init_cost_zero_thr;
+    int32_t local_feature;
+    int32_t conf_filter_disp_thr;
+    int32_t aggregate_coef;
+    int32_t unique_ratio;
+    int32_t min_z;
+    int32_t max_z;
+} ms_x95_depth_match_config_t;
+
 typedef enum ms_x95_stream {
     MS_X95_STREAM_LEFT_RAW = 0,
     MS_X95_STREAM_RIGHT_RAW = 1,
@@ -246,6 +301,9 @@ MS_X95_API int MS_X95_CALL ms_x95_camera_set_dual_exposure_enabled(ms_x95_camera
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_dual_exposure_enabled(ms_x95_camera_t* camera, int32_t* enable);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_dual_exposure_config(ms_x95_camera_t* camera, const ms_x95_dual_exposure_config_t* config);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_dual_exposure_config(ms_x95_camera_t* camera, ms_x95_dual_exposure_config_t* config);
+MS_X95_API int MS_X95_CALL ms_x95_camera_set_depth_config(
+    ms_x95_camera_t* camera, ms_x95_depth_match_group_t group, const ms_x95_depth_match_config_t* config);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_depth_config(ms_x95_camera_t* camera, ms_x95_depth_match_group_t group, ms_x95_depth_match_config_t* config);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_compression(ms_x95_camera_t* camera, int32_t enabled, ms_x95_compression_codec_t codec);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_compression(ms_x95_camera_t* camera, int32_t* enabled, ms_x95_compression_codec_t* codec);
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_compression(ms_x95_camera_t* camera, int32_t enabled, ms_x95_compression_codec_t codec);
