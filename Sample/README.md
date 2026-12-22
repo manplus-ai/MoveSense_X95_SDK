@@ -15,7 +15,7 @@
 
 ```
 [主动式 A/AP]
-  0  lrrgb              双目灰+中目RGB 全分辨率(无深度/IMU/SEG)
+  0  lrrgb              双目灰+RGB 全分辨率(无深度/IMU/SEG)
   1  rgbd_imu_seg       RGB+深度+IMU+SEG 全分辨率
   2  rgbd_low_imu_seg   RGB+深度 前降(整体640)+IMU+SEG
   3  rgbd_mix_imu_seg   RGB全+深度后降640+IMU+SEG
@@ -31,7 +31,7 @@
  12  lr_seg_roi         双目彩色 全分辨率+SEG, 右目这一路裁 ROI(无深度/IMU)
 ```
 
-- 主动式 seg 画中目 RGB,被动式 seg 画右目。
+- 主动式 seg 画 RGB,被动式 seg 画右目。
 
 ## ROI(7 / 12 两个模式)
 

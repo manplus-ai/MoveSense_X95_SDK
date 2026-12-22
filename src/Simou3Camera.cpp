@@ -58,12 +58,24 @@ int Simou3Camera::closeCamera()
 
 int Simou3Camera::openCameraSettings()
 {
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
+    return OpenSettings();
+}
+
+int Simou3Camera::closeCameraSettings()
+{
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
+    return CloseSettings();
+}
+
+int Simou3Camera::OpenSettings()
+{
     const int result = mSimou3CameraSettings.connectToCamera();
     mSettingsOpen = result > 0;
     return result;
 }
 
-int Simou3Camera::closeCameraSettings()
+int Simou3Camera::CloseSettings()
 {
     mSettingsOpen = false;
     return mSimou3CameraSettings.disconnectCamera();
@@ -71,6 +83,7 @@ int Simou3Camera::closeCameraSettings()
 
 int Simou3Camera::setTriggerMode(int mode)
 {
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
     const int result = mSimou3CameraSettings.setTriggerMode(mode);
     if (result > 0) {
         mAutoTrigger = mode == kTriggerModeAuto;
@@ -81,6 +94,7 @@ int Simou3Camera::setTriggerMode(int mode)
 
 int Simou3Camera::getTriggerMode(int& mode)
 {
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
     const int result = mSimou3CameraSettings.getTriggerMode(mode);
     if (result > 0) {
         mAutoTrigger = mode == kTriggerModeAuto;
@@ -99,6 +113,7 @@ int Simou3Camera::getDepthUnitMm(double& unitMm)
 
 int Simou3Camera::setDualExposureEnabled(bool enable)
 {
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
     const int result = mSimou3CameraSettings.setDualExposureEnabled(enable);
     if (result > 0) {
         mDualExposureEnabled = enable;
@@ -109,6 +124,7 @@ int Simou3Camera::setDualExposureEnabled(bool enable)
 
 int Simou3Camera::getDualExposureEnabled(bool& enable)
 {
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
     const int result = mSimou3CameraSettings.getDualExposureEnabled(enable);
     if (result > 0) {
         mDualExposureEnabled = enable;
@@ -124,8 +140,9 @@ void Simou3Camera::ApplyDualExposureFilter()
 
 bool Simou3Camera::RefreshDualExposureFilter()
 {
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
     const bool temporarySettings = !mSettingsOpen;
-    if (temporarySettings && openCameraSettings() <= 0) {
+    if (temporarySettings && OpenSettings() <= 0) {
         return false;
     }
 
@@ -149,11 +166,11 @@ bool Simou3Camera::RefreshDualExposureFilter()
     };
 
     bool refreshed = read();
-    if (!refreshed && !temporarySettings && openCameraSettings() > 0) {
+    if (!refreshed && !temporarySettings && OpenSettings() > 0) {
         refreshed = read();
     }
     if (temporarySettings) {
-        closeCameraSettings();
+        CloseSettings();
     }
     return refreshed;
 }
@@ -166,6 +183,16 @@ int Simou3Camera::setDualExposureConfig(const DualExposureConfig& config)
 int Simou3Camera::getDualExposureConfig(DualExposureConfig& config)
 {
     return mSimou3CameraSettings.getDualExposureConfig(config);
+}
+
+int Simou3Camera::setDepthConfig(DepthMatchGroup group, const DepthMatchConfig& config)
+{
+    return mSimou3CameraSettings.setDepthConfig(group, config);
+}
+
+int Simou3Camera::getDepthConfig(DepthMatchGroup group, DepthMatchConfig& config)
+{
+    return mSimou3CameraSettings.getDepthConfig(group, config);
 }
 
 int Simou3Camera::setRgbCompression(bool enabled, CompressionCodec codec)

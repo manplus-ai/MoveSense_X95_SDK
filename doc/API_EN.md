@@ -26,7 +26,10 @@ For interfaces that return `int`, check the result as documented for each interf
 
 ### Timeouts
 
-TCP connect, send and receive use a 5-second timeout. A request/response on the control channel (5002) that times out returns failure (`<= 0`). On the data channel (5001), 5 seconds without data only logs a message and the SDK keeps waiting; the connection is not dropped. Receiving ends only when you call `closeCamera` or the camera disconnects.
+TCP connect, send and receive time out after 5 seconds.
+
+- Control channel (5002): calls are synchronous and thread-safe. A failed call returns `<= 0` and the next call reconnects automatically; if that also fails, calls within 8 seconds fail immediately. There is no reconnection after `closeCameraSettings`. A command that timed out may still have been executed, so read the value back.
+- Data channel (5001): waits for data until you call `closeCamera` or the camera disconnects.
 
 ### Call order
 
@@ -174,7 +177,7 @@ SN accepts 1 to 63 ASCII letters, digits, underscores or hyphens without truncat
 | `getStereoExposure(unsigned& expus)` | Read stereo exposure time | `expus` output in microseconds | `>0` success |
 | `setStereoGain(float gain)` | Set stereo gain | `gain` in gain_128 units: `128` = 1x, `2048` = 16x | `>0` success |
 | `getStereoGain(float& gain)` | Read stereo gain | `gain` output, same unit | `>0` success |
-| `setStereoMaxExposure(unsigned expus)` | Set the exposure upper bound | `expus` microseconds, clamped to `[100, frame-rate limit]` | `>0` success |
+| `setStereoMaxExposure(unsigned expus)` | Set the exposure upper bound | `expus` microseconds, clamped to `[1, 65535]`; the actual exposure never exceeds the limit allowed by the current frame rate | `>0` success |
 | `getStereoMaxExposure(unsigned& expus)` | Read the exposure upper bound | `expus` output in microseconds | `>0` success |
 | `setStereoMinExposure(unsigned expus)` | Set the exposure lower bound | `expus` microseconds | `>0` success |
 | `getStereoMinExposure(unsigned& expus)` | Read the exposure lower bound | `expus` output in microseconds | `>0` success |
@@ -189,14 +192,16 @@ SN accepts 1 to 63 ASCII letters, digits, underscores or hyphens without truncat
 | --- | --- | --- | --- |
 | `setDualExposureEnabled(bool enable)` | Set the dual-exposure switch | `true` enables it, `false` disables it | `>0` success |
 | `getDualExposureEnabled(bool& enable)` | Read the dual-exposure switch | Writes the configured switch state to `enable` | `>0` success |
-| `setDualExposureConfig(const DualExposureConfig& config)` | Set dual-exposure presets | `highReference` selects the high preset as the reference when `true` and the low preset when `false` | `>0` success |
+| `setDualExposureConfig(const DualExposureConfig& config)` | Set dual-exposure presets | `highReference` selects the high preset as the reference when `true` and the low preset when `false`; `fusionEnabled` merges each high/low pair into one depth result when `true` and outputs the two phases alternately when `false` (default) | `>0` success / `-105` invalid parameters |
 | `getDualExposureConfig(DualExposureConfig& config)` | Read dual-exposure presets | Outputs the reference preset, exposure times, and gains | `>0` success |
 
 Exposure times range from 1 to 65535 µs. Gain codes range from 128 to 2048, with 128 representing 1× gain. The high preset must have a longer exposure time and a greater product of exposure time and gain than the low preset. The camera may be unable to distinguish the two phases when the exposure times are too close.
 
+The high exposure time must not exceed the stereo exposure upper bound or the limit allowed by the current frame rate, and the low exposure time must not be below the stereo exposure lower bound. Otherwise `setDualExposureConfig` and `setDualExposureEnabled(true)` return `-105`.
+
 `MovesenseFrame::exposurePhase()` returns the exposure phase of the completed frame. The values are `DualExposurePhase::Unknown`, `Low` and `High`. Read the phase after a successful frame fetch.
 
-RGB-only streams carry no stereo exposure phase. With filtering enabled, `getFrame` with a positive timeout waits until the timeout and returns `false`.
+With dual exposure enabled in auto trigger mode, `getFrame` does not return `Unknown` frames. RGB-only streams have no exposure phase, so `getFrame` waits until the timeout and returns `false`.
 
 ## 6. RGB exposure and gain
 
@@ -261,7 +266,7 @@ See [Calibration Parameters](CALIBRATION_EN.md) for the calibration interfaces, 
 
 | Interface | Function | Parameters | Returns |
 | --- | --- | --- | --- |
-| `setFrameRate(int fps)` | Set the frame rate | `fps` target rate, valid range `[1,25]`; values outside it are ignored by the camera and the old value is kept (still returns success); the effective ceiling is bounded by the subscription and the downsampling state | `>0` success |
+| `setFrameRate(int fps)` | Set the frame rate | `fps` target rate, valid range `[5,25]`; values outside it are ignored by the camera and the old value is kept (still returns success); the effective ceiling is bounded by the subscription and the downsampling state | `>0` success |
 | `getFrameRate(int& fps)` | Read the frame rate | `fps` output | `>0` success |
 | `setDownsampleMode(int mode)` | Select the downsampling stage | `0` pre-downsample (before the algorithm) / `1` post-downsample (resize before sending) | `>0` success |
 | `setDepthDownsample(bool onoff)` | Toggle depth downsampling | `onoff` `true` enables | `>0` success |
@@ -273,7 +278,7 @@ See [Calibration Parameters](CALIBRATION_EN.md) for the calibration interfaces, 
 
 ### 9.1 Image compression
 
-Open the settings channel first. Stereo and RGB compression can be enabled independently, and both are off by factory default. For raw images, disable compression on the relevant channel before starting the stream. Changes take effect in the running camera process. The camera reloads its configuration on restart.
+Open the settings channel first. Stereo and RGB compression can be enabled independently, and both are off by factory default. For raw images, disable compression on the relevant channel before starting the stream.
 
 | Method | Description | Parameters | Return value |
 | --- | --- | --- | --- |
@@ -283,6 +288,42 @@ Open the settings channel first. Stereo and RGB compression can be enabled indep
 | `getStereoCompression(bool& enabled, CompressionCodec& codec)` | Read stereo compression | Outputs the configured switch and codec | `>0` success |
 
 The SDK supports `CompressionCodec::Jpeg`.
+
+### 9.2 Depth matching parameters
+
+Open the settings channel first. `DepthMatchGroup::PreDownsample` (`0`) is the pre-downsampling group and `DepthMatchGroup::FullResolution` (`1`) is the full-resolution group. Each group is stored separately.
+
+| Method | Description | Parameters | Return value |
+| --- | --- | --- | --- |
+| `setDepthConfig(DepthMatchGroup group, const DepthMatchConfig& config)` | Write one group of depth matching parameters | `config` holds the 18 parameters of the group | `>0` success / `-100` not supported by the camera firmware / `-105` invalid parameter / `-106` camera save failed / `-109` camera apply failed |
+| `getDepthConfig(DepthMatchGroup group, DepthMatchConfig& config)` | Read one group of depth matching parameters | Outputs the current parameters of the group | `>0` success / `-100` not supported by the camera firmware |
+
+The allowed values of each `DepthMatchConfig` field are listed below. "Camera config field" is the item of the same name under `Dpu.match_params` (pre-downsampling group) or `Dpu.match_params_full` (full-resolution group) in `RuntimeConfig.json`.
+
+| Field | Type | Allowed values | Camera config field |
+| --- | --- | --- | --- |
+| `isPostProc` | `bool` | `true` / `false` | `is_post_proc` |
+| `isFilterDispByConf` | `bool` | `true` / `false` | `is_filter_disp_by_conf` |
+| `isEnableDispSubpixel` | `bool` | `true` / `false` | `is_enable_disp_subpixel` |
+| `maskMode` | `DepthMaskMode` | `Mask1x1`, `Mask3x3`, `Mask5x5`, `Mask7x7`, `Mask9x9`, `Mask11x11`, `Mask13x13`, `Mask15x15`, `Mask17x17` (`0` to `8`) | `mask_mode` |
+| `speedAccuracyMode` | `DepthSpeedAccuracyMode` | `Speed` (`0`), `Accuracy` (`1`) | `speed_accuracy_mode` |
+| `bgMode` | `DepthBackgroundMode` | `None` (`0`), `LowLight` (`1`), `NormalLight` (`2`), `HighLight` (`3`) | `bg_mode` |
+| `optiMode` | `DepthOptimizationMode` | `Default` (`0`), `Adaptive` (`1`) | `opti_mode` |
+| `dispNum` | `int` | 16, 32, 48, 64, 80, 96, 112, 128, 160, 192, 224 | `disp_num` |
+| `dispStartPos` | `int` | Even number in `[-224, 224]`; `dispStartPos + dispNum` must be less than the image width of the group | `disp_start_pos` |
+| `firstPenaltyCoef` | `int` | `[0, 127]` | `first_penalty_coef` |
+| `secondPenaltyCoef` | `int` | `[0, 127]` | `second_penalty_coef` |
+| `fgInitCostZeroThr` | `int` | `[1, 16]` | `fg_init_cost_zero_thr` |
+| `localFeature` | `int` | `[0, 8]` | `local_feature` |
+| `confFilterDispThr` | `int` | `[0, 15]` | `conf_filter_disp_thr` |
+| `aggregateCoef` | `int` | `[0, 8]` | `aggregate_coef` |
+| `uniqueRatio` | `int` | `[0, 31]` | `unique_ratio` |
+| `minZ` | `int` | `[0, 65534]` millimeters, less than `maxZ` | `min_z` |
+| `maxZ` | `int` | `[1, 65535]` millimeters, greater than `minZ` | `max_z` |
+
+`dispNum` is a multiple of 16 below 128 and a multiple of 32 from 128 up.
+
+`setDepthConfig` checks the group and every value in the table before sending. If any value is invalid it returns `-105` and sends nothing to the camera. The camera checks `dispStartPos + dispNum` against the image width. The camera checks the values again on receipt; if any is invalid it returns `-105` and changes neither the current parameters nor `RuntimeConfig.json`. A change to the group in use takes effect immediately with a brief image interruption; otherwise it takes effect at the next downsampling mode switch.
 
 ## 10. ROI
 

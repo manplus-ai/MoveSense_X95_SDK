@@ -42,7 +42,10 @@
 
 ### 超时
 
-TCP 请求使用 SDK 现有超时机制。数据通道的 `ms_x95_camera_get_frame` 有独立的单次等待时间，`timeout_ms` 参数见第二节。
+TCP 连接和收发超时均为 5 秒。
+
+- 控制通道：同步执行，支持多线程调用。失败后下次调用时自动重连；重连后仍失败，8 秒内的调用直接返回失败。`ms_x95_camera_close_settings` 后不再重连。超时的命令可能已执行，请回读确认。
+- 数据通道：取帧的等待时间由 `timeout_ms` 指定，见第二节。
 
 ### 调用顺序
 
@@ -194,10 +197,12 @@ int main(void)
 | ---------------------------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------- | ----------- |
 | `ms_x95_camera_set_dual_exposure_enabled(ms_x95_camera_t* camera, int32_t enable)`                             | 设置高低曝光开关 | `1` 开启，`0` 关闭                                                                                  | `>0` 成功 |
 | `ms_x95_camera_get_dual_exposure_enabled(ms_x95_camera_t* camera, int32_t* enable)`                            | 读取高低曝光开关 | `enable` 输出开关状态                                                                                 | `>0` 成功 |
-| `ms_x95_camera_set_dual_exposure_config(ms_x95_camera_t* camera, const ms_x95_dual_exposure_config_t* config)` | 设置高低曝光配置 | `high_reference` 取 `MS_X95_DUAL_EXPOSURE_REFERENCE_HIGH` 或 `MS_X95_DUAL_EXPOSURE_REFERENCE_LOW` | `>0` 成功 |
+| `ms_x95_camera_set_dual_exposure_config(ms_x95_camera_t* camera, const ms_x95_dual_exposure_config_t* config)` | 设置高低曝光配置 | `high_reference` 取 `MS_X95_DUAL_EXPOSURE_REFERENCE_HIGH` 或 `MS_X95_DUAL_EXPOSURE_REFERENCE_LOW`；`fusion_enabled` 为 `1` 时每对高低曝光帧融合成一个深度结果，为 `0` 时两档交替输出，其他值返回 `-105` | `>0` 成功 / `-105` 参数非法 |
 | `ms_x95_camera_get_dual_exposure_config(ms_x95_camera_t* camera, ms_x95_dual_exposure_config_t* config)`       | 读取高低曝光配置 | 输出参考曝光档和两档曝光、增益                                                                          | `>0` 成功 |
 
 曝光时间以微秒（µs）为单位，范围为 1～65535。增益用 128～2048 的编码值表示，128 对应 1 倍增益。高档的曝光时间和曝光时间乘增益的乘积都须大于低档。两档曝光过于接近时，相机可能无法区分高低曝光帧。
+
+高档的曝光时间不能超过双目曝光上限和当前帧率允许的上限，低档的曝光时间不能小于双目曝光下限。不满足时，`ms_x95_camera_set_dual_exposure_config` 和开启高低曝光的 `ms_x95_camera_set_dual_exposure_enabled` 返回 `-105`。
 
 | 接口                                                                             | 说明               | 参数                                                                                                                            | 返回值     |
 | -------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ---------- |
@@ -205,7 +210,7 @@ int main(void)
 
 取图成功后读取档位。
 
-纯 RGB 流没有双目亮暗标签。启用过滤时，`ms_x95_camera_get_frame` 的 `timeout_ms` 为正数就会等到超时并返回 `0`。
+开启高低曝光且为自动触发时，`ms_x95_camera_get_frame` 不返回 `MS_X95_EXPOSURE_PHASE_UNKNOWN` 帧。只订阅 RGB 时没有曝光档位，取帧会等到超时并返回 `0`。
 
 ## 六、RGB 曝光与增益
 
@@ -275,7 +280,7 @@ int main(void)
 
 ### 9.1 图像压缩
 
-先打开参数通道。双目与 RGB 的开关相互独立，出厂默认均为关闭。需要原始图像时，在开流前关闭对应通道的压缩。设置在当前相机进程内生效，重启后重新加载相机配置。
+先打开参数通道。双目与 RGB 的开关相互独立，出厂默认均为关闭。需要原始图像时，在开流前关闭对应通道的压缩。
 
 | 接口 | 说明 | 参数 | 返回值 |
 | --- | --- | --- | --- |
@@ -285,6 +290,42 @@ int main(void)
 | `ms_x95_camera_get_stereo_compression(ms_x95_camera_t* camera, int32_t* enabled, ms_x95_compression_codec_t* codec)` | 读取双目压缩 | 输出配置的开关和格式 | `>0` 成功 |
 
 目前支持 `MS_X95_COMPRESSION_JPEG`。
+
+### 9.2 深度匹配参数
+
+先打开参数通道。`MS_X95_DEPTH_MATCH_GROUP_PRE_DOWNSAMPLE`（`0`）为前降采样组，`MS_X95_DEPTH_MATCH_GROUP_FULL_RESOLUTION`（`1`）为全分辨率组，两组参数分别保存。
+
+| 接口 | 说明 | 参数 | 返回值 |
+| --- | --- | --- | --- |
+| `ms_x95_camera_set_depth_config(ms_x95_camera_t* camera, ms_x95_depth_match_group_t group, const ms_x95_depth_match_config_t* config)` | 写入一组深度匹配参数 | `config` 为该组 18 项参数 | `>0` 成功 / `-100` 相机固件不支持 / `-105` 参数非法 / `-106` 相机保存失败 / `-109` 相机应用失败 / `-110` 组别非法 |
+| `ms_x95_camera_get_depth_config(ms_x95_camera_t* camera, ms_x95_depth_match_group_t group, ms_x95_depth_match_config_t* config)` | 读取一组深度匹配参数 | 输出该组当前参数 | `>0` 成功 / `-100` 相机固件不支持 |
+
+`ms_x95_depth_match_config_t` 的字段均为 `int32_t`，名称与 `RuntimeConfig.json` 中 `Dpu.match_params`（前降采样组）或 `Dpu.match_params_full`（全分辨率组）下的同名项一致，允许值如下。
+
+| 字段 | 允许值 |
+| --- | --- |
+| `is_post_proc` | `0` / `1` |
+| `is_filter_disp_by_conf` | `0` / `1` |
+| `is_enable_disp_subpixel` | `0` / `1` |
+| `mask_mode` | `MS_X95_DEPTH_MASK_1X1`、`_3X3`、`_5X5`、`_7X7`、`_9X9`、`_11X11`、`_13X13`、`_15X15`、`_17X17`（`0`～`8`） |
+| `speed_accuracy_mode` | `MS_X95_DEPTH_SPEED_ACCURACY_SPEED`（`0`）、`MS_X95_DEPTH_SPEED_ACCURACY_ACCURACY`（`1`） |
+| `bg_mode` | `MS_X95_DEPTH_BACKGROUND_NONE`（`0`）、`_LOW_LIGHT`（`1`）、`_NORMAL_LIGHT`（`2`）、`_HIGH_LIGHT`（`3`） |
+| `opti_mode` | `MS_X95_DEPTH_OPTIMIZATION_DEFAULT`（`0`）、`MS_X95_DEPTH_OPTIMIZATION_ADAPTIVE`（`1`） |
+| `disp_num` | 16、32、48、64、80、96、112、128、160、192、224 |
+| `disp_start_pos` | `[-224, 224]` 内的偶数，且 `disp_start_pos + disp_num` 小于该组图像宽度 |
+| `first_penalty_coef` | `[0, 127]` |
+| `second_penalty_coef` | `[0, 127]` |
+| `fg_init_cost_zero_thr` | `[1, 16]` |
+| `local_feature` | `[0, 8]` |
+| `conf_filter_disp_thr` | `[0, 15]` |
+| `aggregate_coef` | `[0, 8]` |
+| `unique_ratio` | `[0, 31]` |
+| `min_z` | `[0, 65534]`，单位毫米，且小于 `max_z` |
+| `max_z` | `[1, 65535]`，单位毫米，且大于 `min_z` |
+
+`disp_num` 小于 128 时为 16 的倍数，不小于 128 时为 32 的倍数。
+
+`ms_x95_camera_set_depth_config` 在发送前检查组别和上表全部取值：组别非法返回 `-110`，其他任一项不合法返回 `-105`，都不向相机发送。`disp_start_pos + disp_num` 与图像宽度的关系由相机检查。相机收到后再次检查，不合法时返回 `-105`，当前参数和 `RuntimeConfig.json` 都不修改。所改组正在使用时立即生效，图像短暂中断；否则在下次切换降采样方式时生效。
 
 ## 十、ROI
 
