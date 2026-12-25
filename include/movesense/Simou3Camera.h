@@ -39,6 +39,9 @@ public:
     int getTriggerOut(int& out);
     int triggerFrame();
 
+    int setModelType(ModelType type);
+    int getModelType(ModelType& type);
+    bool isStreaming() const;
     int getCameraType(int& type);
     int getDepthUnitMm(double& unitMm);
     int setDualExposureEnabled(bool enable);
@@ -176,6 +179,7 @@ public:
     static std::vector<CameraInfo> scanCamerasAllInterfaces(int port = 5004, int timeoutMS = 2000);
 
 private:
+    int OpenStreamLocked(int mode);
     int OpenSettings();
     int CloseSettings();
     void ApplyDualExposureFilter();

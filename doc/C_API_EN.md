@@ -136,6 +136,17 @@ Check `info.has` before copying. `ms_x95_frame_get_plane_info` only reads metada
 
 After copying, the application buffer is independent of the frame handle. Refilling or destroying that handle does not change the copied bytes. A failed or timed-out frame read may leave the previous data in the handle. Check the frame-read result before using its data as a new frame.
 
+### Models and SEG results
+
+Subscribe to `MS_X95_TRANSFER_MODE_SEGMENTATION` for results. These calls return a positive value on success.
+
+| API | Description |
+|---|---|
+| `ms_x95_camera_set_model_type(camera, type)` | Save `MS_X95_MODEL_DETECTION` (1, default) or `MS_X95_MODEL_SEGMENTATION` (2). |
+| `ms_x95_camera_get_model_type(camera, &type)` | Read the configured model. |
+| `ms_x95_frame_get_model_type(frame, &type)` | Read this frame’s model, or `MS_X95_MODEL_UNKNOWN` (0) if no valid result is available. |
+| `ms_x95_frame_get_segmentations(frame, objects, capacity, &count, masks, mask_capacity, &mask_bytes, &coord_width, &coord_height)` | Copy instances and masks. On `-112`, allocate `count` entries and `mask_bytes` bytes, then retry on the same frame. |
+
 ### 2.1 Imu Structure
 
 Subscribe with `MS_X95_TRANSFER_MODE_IMU` and use `ms_x95_camera_get_imu` to read an array of `ms_x95_imu_t`.

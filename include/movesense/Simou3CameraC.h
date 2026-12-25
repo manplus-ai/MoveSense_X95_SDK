@@ -170,6 +170,18 @@ typedef struct ms_x95_detection_box {
     int32_t class_id;
 } ms_x95_detection_box_t;
 
+typedef enum ms_x95_model_type {
+    MS_X95_MODEL_UNKNOWN = 0,
+    MS_X95_MODEL_DETECTION = 1,
+    MS_X95_MODEL_SEGMENTATION = 2
+} ms_x95_model_type_t;
+
+typedef struct ms_x95_segmentation {
+    ms_x95_detection_box_t box;
+    uint32_t mask_x, mask_y, mask_width, mask_height, mask_stride;
+    uint32_t mask_offset, mask_bytes;
+} ms_x95_segmentation_t;
+
 typedef struct ms_x95_imu {
     int16_t ax;
     int16_t ay;
@@ -288,6 +300,11 @@ MS_X95_API int MS_X95_CALL ms_x95_camera_get_frame(ms_x95_camera_t* camera, ms_x
 MS_X95_API int MS_X95_CALL ms_x95_frame_get_exposure_phase(const ms_x95_frame_t* frame, int32_t* phase);
 MS_X95_API int MS_X95_CALL ms_x95_frame_get_plane_info(const ms_x95_frame_t* frame, uint32_t stream, ms_x95_plane_info_t* info);
 MS_X95_API int MS_X95_CALL ms_x95_frame_copy_plane(const ms_x95_frame_t* frame, uint32_t stream, void* buffer, uint32_t capacity, uint32_t* written);
+MS_X95_API int MS_X95_CALL ms_x95_camera_set_model_type(ms_x95_camera_t* camera, int32_t type);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_model_type(ms_x95_camera_t* camera, int32_t* type);
+MS_X95_API int MS_X95_CALL ms_x95_frame_get_model_type(const ms_x95_frame_t* frame, int32_t* type);
+MS_X95_API int MS_X95_CALL ms_x95_frame_get_segmentations(const ms_x95_frame_t* frame, ms_x95_segmentation_t* objects, uint32_t capacity,
+    uint32_t* count, uint8_t* masks, uint32_t mask_capacity, uint32_t* mask_bytes, int32_t* coord_width, int32_t* coord_height);
 MS_X95_API int MS_X95_CALL ms_x95_frame_get_detections(
     const ms_x95_frame_t* frame, ms_x95_detection_box_t* detections, uint32_t capacity, uint32_t* count, int32_t* coord_width, int32_t* coord_height);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_stats(ms_x95_camera_t* camera, ms_x95_stats_t* stats);

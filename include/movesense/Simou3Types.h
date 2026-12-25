@@ -133,6 +133,20 @@ struct DetectionBox {
 };
 #pragma pack(pop)
 
+enum class ModelType : uint32_t { Unknown = 0, Detection = 1, Segmentation = 2 };
+
+struct SegmentationResult : DetectionBox {
+    SegmentationResult() : DetectionBox {} {}
+    int maskX = 0;
+    int maskY = 0;
+    int maskWidth = 0;
+    int maskHeight = 0;
+    int maskStride = 0;
+    std::vector<uint8_t> mask;
+    const uint8_t* maskData() const;
+    bool maskAt(int x, int y) const;
+};
+
 class MovesenseFrame {
 public:
     struct Plane {
@@ -155,6 +169,7 @@ public:
     };
     enum { L_RAW = 0, R_RAW, RGB_RAW, L_RECT, R_RECT, RGB_RECT, DEPTH, SEG, PLANE_N };
 
+    // The frame counter may be inaccurate. Use Plane::pts instead.
     uint32_t frameCnt() const
     {
         return m_frameCnt;
@@ -196,14 +211,18 @@ public:
         return m_planes[SEG];
     }
 
+    ModelType modelType() const;
+    std::vector<SegmentationResult> segmentations() const;
     const std::vector<DetectionBox>& detections() const
     {
         return m_detections;
     }
+
     int detCoordW() const
     {
         return m_detCoordW;
     }
+    
     int detCoordH() const
     {
         return m_detCoordH;

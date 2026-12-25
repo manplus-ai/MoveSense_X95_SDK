@@ -162,6 +162,9 @@ int Simou3Net::recvStream(void* buf, int len, const std::atomic<bool>& running)
 #else
         int ready = select(mSock + 1, &readSet, nullptr, nullptr, &timeout);
 #endif
+        if (!running.load()) {
+            return -1;
+        }
         if (ready == 0) {
             simou3_log("recvStream: no data for " + std::to_string(kTcpTimeoutMs) + " ms, keep waiting");
             continue;
@@ -178,6 +181,9 @@ int Simou3Net::recvStream(void* buf, int len, const std::atomic<bool>& running)
         }
 
         int n = recv(mSock, reinterpret_cast<char*>(p) + (len - need), need, 0);
+        if (n <= 0 && !running.load()) {
+            return -1;
+        }
         if (n < 0) {
             int error = GET_SOCKET_ERROR();
 #ifdef _WIN32

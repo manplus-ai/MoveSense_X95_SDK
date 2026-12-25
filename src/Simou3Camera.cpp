@@ -28,9 +28,15 @@ Simou3Camera::~Simou3Camera()
 
 int Simou3Camera::openCamera(int mode)
 {
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
     if (mHasOpenedStream) {
         mSimou3CameraTransfer.stopChunkRecv();
     }
+    return OpenStreamLocked(mode);
+}
+
+int Simou3Camera::OpenStreamLocked(int mode)
+{
     mTransferMode = mode;
     if (!mSimou3CameraTransfer.connectToCamera(mTransferMode)) {
         simou3_log("openCamera: connect data stream failed");
@@ -52,6 +58,7 @@ int Simou3Camera::openCamera(int mode)
 
 int Simou3Camera::closeCamera()
 {
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
     mSimou3CameraTransfer.stopChunkRecv();
     return 1;
 }
@@ -102,6 +109,42 @@ int Simou3Camera::getTriggerMode(int& mode)
     }
     return result;
 }
+bool Simou3Camera::isStreaming() const
+{
+    return mSimou3CameraTransfer.mRunning.load();
+}
+
+int Simou3Camera::getModelType(ModelType& type)
+{
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
+    return mSimou3CameraSettings.getModelType(type);
+}
+
+int Simou3Camera::setModelType(ModelType type)
+{
+    if (type != ModelType::Detection && type != ModelType::Segmentation) {
+        return SIMOU3_ERR_CONFIG_INVALID;
+    }
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
+    ModelType current = ModelType::Unknown;
+    const int read = mSimou3CameraSettings.getModelType(current);
+    if (read <= 0 || current == type) {
+        return read;
+    }
+    if (!isStreaming()) {
+        return mSimou3CameraSettings.setModelType(type);
+    }
+
+    const int mask = mTransferMode;
+    mSimou3CameraTransfer.stopChunkRecv();
+    const int result = mSimou3CameraSettings.setModelType(type);
+    if (OpenStreamLocked(mask) <= 0) {
+        simou3_log("setModelType: stream reopen failed, setting result=" + std::to_string(result));
+        return result <= 0 ? result : SIMOU3_ERR_CONFIG_APPLY_FAILED;
+    }
+    return result;
+}
+
 int Simou3Camera::getCameraType(int& type)
 {
     return mSimou3CameraSettings.getCameraType(type);
@@ -140,7 +183,6 @@ void Simou3Camera::ApplyDualExposureFilter()
 
 bool Simou3Camera::RefreshDualExposureFilter()
 {
-    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
     const bool temporarySettings = !mSettingsOpen;
     if (temporarySettings && OpenSettings() <= 0) {
         return false;

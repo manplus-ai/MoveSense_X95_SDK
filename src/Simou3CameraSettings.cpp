@@ -110,6 +110,9 @@
 
 namespace movesense {
 
+static constexpr unsigned short kSetModelType = 0x2081;
+static constexpr unsigned short kGetModelType = 0x2082;
+
 namespace {
 
 void PackImuIntrinsics(const calib::ImuCalibration& imu, float* values)
@@ -271,6 +274,33 @@ int Simou3CameraSettings::getCameraType(int& type)
 
     ret = mSock.recvBlock(&type, cmdLen);
     return ret;
+}
+
+int Simou3CameraSettings::setModelType(ModelType type)
+{
+    if (type != ModelType::Detection && type != ModelType::Segmentation) {
+        return SIMOU3_ERR_CONFIG_INVALID;
+    }
+    int32_t words[2] = { 0, static_cast<int32_t>(type) };
+    const int result = ExchangeParameter(kSetModelType, reinterpret_cast<unsigned char*>(words), sizeof(words));
+    if (result > 0 && words[1] != static_cast<int32_t>(type)) {
+        return SIMOU3_ERR_CONFIG_APPLY_FAILED;
+    }
+    return result;
+}
+
+int Simou3CameraSettings::getModelType(ModelType& type)
+{
+    int32_t words[2] = {};
+    const int result = ExchangeParameter(kGetModelType, reinterpret_cast<unsigned char*>(words), sizeof(words));
+    if (result > 0) {
+        const auto current = static_cast<ModelType>(words[1]);
+        if (current != ModelType::Detection && current != ModelType::Segmentation) {
+            return SIMOU3_ERR_CONFIG_INVALID;
+        }
+        type = current;
+    }
+    return result;
 }
 
 int Simou3CameraSettings::getDepthUnitMm(double& unitMm)
@@ -1781,7 +1811,8 @@ int Simou3CameraSettings::ExchangeParameter(unsigned short command, unsigned cha
     }
     int32_t status = 0;
     memcpy(&status, data, 4);
-    if (status == 0 && (command == CMD_TYPE_GET_MAC || (command >= kSetRgbCompression && command <= kGetStereoCompression))) {
+    if (status == 0 && (command == CMD_TYPE_GET_MAC || command == kSetModelType || command == kGetModelType ||
+                        (command >= kSetRgbCompression && command <= kGetStereoCompression))) {
         return SIMOU3_ERR_NOT_SUPPORTED;
     }
     return status == 1 ? result : (status < 0 ? status : -1);

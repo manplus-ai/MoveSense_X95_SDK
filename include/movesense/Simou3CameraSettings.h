@@ -31,6 +31,8 @@ public:
     int getDepthUnitMm(double& unitMm);
     int setDualExposureEnabled(bool enable);
     int getDualExposureEnabled(bool& enable);
+    int setModelType(ModelType type);
+    int getModelType(ModelType& type);
     int setDualExposureConfig(const DualExposureConfig& config);
     int getDualExposureConfig(DualExposureConfig& config);
     int setDepthConfig(DepthMatchGroup group, const DepthMatchConfig& config);

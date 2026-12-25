@@ -102,6 +102,20 @@ int main()
 | `getIMU(std::vector<Imu>& out, int num)`       | 取 IMU 数据          | `out` 输出数组;`num` 最多取几条,默认 200;SDK 最多缓存最近 200 条,取得慢会丢最旧的 | `>0` 实际条数，`0` 未取到样本，`-1` 接收未运行 |
 | `alignTimeToHost()`                            | 将相机时间对齐到主机 | 无                                                                                    | `1` 成功，`-1` 失败                              |
 
+### 模型与 SEG 结果
+
+通过设置通道读写模型，成功返回正数。订阅 `TRANSFER_MODE_SEG` 后用 `getFrame()` 取结果。
+
+| 接口 | 说明 |
+|---|---|
+| `camera.setModelType(type)` | 选择并保存 `ModelType::Detection`（1，默认）或 `ModelType::Segmentation`（2）。开流中切换会尝试恢复原订阅。 |
+| `camera.getModelType(type)` | 读相机配置，`type` 为输出参数。 |
+| `frame.modelType()` | 读本帧类型，无有效结果返回 `ModelType::Unknown`（0）。 |
+| `frame.detections()` / `frame.segmentations()` | 分别返回检测框列表、带掩码的实例列表。类型不匹配或无目标时返回空列表。 |
+| `frame.seg().data` | 原始 SEG 字节流。 |
+| `frame.detCoordW()` / `frame.detCoordH()` | 返回推理坐标系宽、高。 |
+| `item.maskAt(x, y)` | 查询实例掩码内的像素，局部原点为 `(maskX, maskY)`。 |
+
 ### 2.1 Imu 结构体
 
 `movesense::Imu` 定义于 `include/movesense/Simou3Types.h`。订阅模式须包含 `TRANSFER_MODE_IMU`，再通过 `getIMU` 获取样本。
