@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <limits>
+#include <cmath>
+#include <cstring>
 
 namespace movesense {
 
@@ -258,42 +260,170 @@ void Simou3CameraTransfer::stopChunkRecv()
 }
 
 namespace {
+constexpr uint32_t kYdrMagic = 0x31524459u;
+constexpr uint32_t kYsrMagic = 0x32525359u;
+constexpr unsigned kMaxSegments = 32;
+constexpr unsigned kMaxDetections = 300;
+constexpr unsigned kMaskAlignment = 4;
+constexpr uint32_t kMaxSegBytes = 32 + kMaxSegments * (40 + 640 * 480 / 8);
+
 #pragma pack(push, 1)
-struct YdrHeader {
+struct ResultHeader {
     uint32_t magic;
     uint16_t version, headerBytes;
     uint32_t totalBytes;
-    uint16_t coordW, coordH, detectionCount, detectionRecordBytes;
-    uint32_t detectionsOffset;
+    uint16_t coordW, coordH, count, recordBytes;
+    uint32_t recordsOffset;
+};
+struct SegHeader {
+    ResultHeader common;
+    uint32_t masksOffset, maskBytes;
+};
+struct SegRecord {
+    DetectionBox box;
+    uint16_t width, height, stride;
+    uint8_t codec, flags;
+    uint32_t offset, bytes;
 };
 #pragma pack(pop)
-const uint32_t kYdrMagic = 0x31524459u;
+
+static_assert(sizeof(ResultHeader) == 24 && sizeof(SegHeader) == 32 && sizeof(SegRecord) == 40, "Unexpected SEG layout");
+
+int MaskOrigin(float coordinate, int limit)
+{
+    const int value = static_cast<int>((std::max)(0.f, (std::min)(coordinate, static_cast<float>(limit - 1))));
+    return value / kMaskAlignment * kMaskAlignment;
+}
+
+bool ValidBox(const DetectionBox& box)
+{
+    return std::isfinite(box.x1) && std::isfinite(box.y1) && std::isfinite(box.x2) && std::isfinite(box.y2) &&
+        std::isfinite(box.score) && box.x1 <= box.x2 && box.y1 <= box.y2;
+}
+
+ModelType ReadResult(const MovesenseFrame::Plane& plane, ResultHeader& h)
+{
+    const auto& data = plane.data;
+    if (!plane.complete() || plane.degraded() || data.size() < sizeof(h) || data.size() > kMaxSegBytes) {
+        return ModelType::Unknown;
+    }
+    memcpy(&h, data.data(), sizeof(h));
+    const bool detection = h.magic == kYdrMagic && h.version == 1;
+    const bool segment = h.magic == kYsrMagic && h.version == 2;
+    if ((!detection && !segment) || !h.coordW || !h.coordH || h.totalBytes != data.size() ||
+        h.headerBytes != (detection ? sizeof(h) : sizeof(SegHeader)) || h.recordsOffset != h.headerBytes ||
+        h.recordBytes != (detection ? sizeof(DetectionBox) : sizeof(SegRecord)) ||
+        h.count > (detection ? kMaxDetections : kMaxSegments)) {
+        return ModelType::Unknown;
+    }
+    const size_t end = h.recordsOffset + static_cast<size_t>(h.count) * h.recordBytes;
+    if (end > data.size()) {
+        return ModelType::Unknown;
+    }
+    if (detection) {
+        if (end != data.size()) {
+            return ModelType::Unknown;
+        }
+        for (unsigned i = 0; i < h.count; ++i) {
+            DetectionBox box = {};
+            memcpy(&box, data.data() + h.recordsOffset + i * sizeof(box), sizeof(box));
+            if (!ValidBox(box)) {
+                return ModelType::Unknown;
+            }
+        }
+        return ModelType::Detection;
+    }
+
+    SegHeader header = {};
+    memcpy(&header, data.data(), sizeof(header));
+    if (header.masksOffset != end || header.maskBytes != data.size() - end) {
+        return ModelType::Unknown;
+    }
+    size_t offset = end;
+    for (unsigned i = 0; i < h.count; ++i) {
+        SegRecord record = {};
+        memcpy(&record, data.data() + h.recordsOffset + i * sizeof(record), sizeof(record));
+        if (!ValidBox(record.box)) {
+            return ModelType::Unknown;
+        }
+        if (!record.bytes && !record.offset && !record.width && !record.height && !record.stride) {
+            continue;
+        }
+        if (!record.width || !record.height || record.codec != 1 || record.offset != offset ||
+            MaskOrigin(record.box.x1, h.coordW) + record.width > h.coordW ||
+            MaskOrigin(record.box.y1, h.coordH) + record.height > h.coordH ||
+            record.stride != (record.width + 7u) / 8u ||
+            record.bytes != static_cast<size_t>(record.stride) * record.height || record.bytes > data.size() - offset) {
+            return ModelType::Unknown;
+        }
+        offset += record.bytes;
+    }
+    return offset == data.size() ? ModelType::Segmentation : ModelType::Unknown;
+}
+
 void fillDetections(MovesenseFrame& f)
 {
     f.m_detections.clear();
     f.m_detCoordW = 0;
     f.m_detCoordH = 0;
-    const MovesenseFrame::Plane& seg = f.m_planes[MovesenseFrame::SEG];
-    if (!seg.complete() || seg.data.size() < sizeof(YdrHeader)) {
+    ResultHeader h = {};
+    const ModelType type = ReadResult(f.seg(), h);
+    if (type == ModelType::Unknown) {
         return;
     }
-
-    const YdrHeader* h = reinterpret_cast<const YdrHeader*>(seg.data.data());
-    if (h->magic != kYdrMagic || h->coordW == 0 || h->coordH == 0) {
-        return;
+    f.m_detCoordW = h.coordW;
+    f.m_detCoordH = h.coordH;
+    if (type == ModelType::Detection && h.count) {
+        f.m_detections.resize(h.count);
+        memcpy(f.m_detections.data(), f.seg().data.data() + h.recordsOffset, h.count * sizeof(DetectionBox));
     }
-
-    size_t need = static_cast<size_t>(h->detectionsOffset) + static_cast<size_t>(h->detectionCount) * sizeof(DetectionBox);
-    if (need > seg.data.size()) {
-        return;
-    }
-
-    const DetectionBox* d = reinterpret_cast<const DetectionBox*>(seg.data.data() + h->detectionsOffset);
-    f.m_detCoordW = h->coordW;
-    f.m_detCoordH = h->coordH;
-    f.m_detections.assign(d, d + h->detectionCount);
 }
-} // namespace
+}
+
+ModelType MovesenseFrame::modelType() const
+{
+    ResultHeader h = {};
+    return ReadResult(seg(), h);
+}
+
+const uint8_t* SegmentationResult::maskData() const
+{
+    return mask.empty() ? nullptr : mask.data();
+}
+
+bool SegmentationResult::maskAt(int x, int y) const
+{
+    if (x < 0 || y < 0 || x >= maskWidth || y >= maskHeight || maskStride <= 0) {
+        return false;
+    }
+    const size_t index = static_cast<size_t>(y) * maskStride + (x >> 3);
+    return index < mask.size() && (mask[index] & (1u << (x & 7))) != 0;
+}
+
+std::vector<SegmentationResult> MovesenseFrame::segmentations() const
+{
+    ResultHeader h = {};
+    if (ReadResult(seg(), h) != ModelType::Segmentation) {
+        return {};
+    }
+    const auto& data = seg().data;
+    std::vector<SegmentationResult> result(h.count);
+    for (unsigned i = 0; i < h.count; ++i) {
+        SegRecord record = {};
+        memcpy(&record, data.data() + h.recordsOffset + i * sizeof(record), sizeof(record));
+        auto& item = result[i];
+        static_cast<DetectionBox&>(item) = record.box;
+        item.maskX = MaskOrigin(record.box.x1, h.coordW);
+        item.maskY = MaskOrigin(record.box.y1, h.coordH);
+        item.maskWidth = record.width;
+        item.maskHeight = record.height;
+        item.maskStride = record.stride;
+        if (record.bytes) {
+            item.mask.assign(data.begin() + record.offset, data.begin() + record.offset + record.bytes);
+        }
+    }
+    return result;
+}
 
 bool Simou3CameraTransfer::getFrame(MovesenseFrame& out)
 {
@@ -507,7 +637,8 @@ void Simou3CameraTransfer::stashChunk(const Simou3ChunkHdr& c, std::vector<uint8
         }
     }
     if (c.status == 0 && !buf.empty()) {
-        if (static_cast<size_t>(c.chunkStart) + buf.size() <= p.data.size()) {
+        if (c.chunkStart <= p.data.size() && buf.size() <= p.data.size() - c.chunkStart &&
+            (idx != MovesenseFrame::SEG || c.chunkStart == p.recvBytes)) {
             memcpy(p.data.data() + c.chunkStart, buf.data(), buf.size());
             p.recvBytes += static_cast<uint32_t>(buf.size());
             if (p.recvBytes == p.totalLen) {
@@ -592,7 +723,9 @@ void Simou3CameraTransfer::recvLoop()
             memcpy(&c.totalLen, ext + 23, 4);
         }
 
-        if (MovesenseFrame::labelToIdx(c.label) < 0 || c.chunkEnd < c.chunkStart || (c.isHead && c.chunkEnd > c.totalLen)) {
+        if (MovesenseFrame::labelToIdx(c.label) < 0 || c.chunkEnd < c.chunkStart || (c.isHead && c.chunkEnd > c.totalLen) ||
+            (MovesenseFrame::labelToIdx(c.label) == MovesenseFrame::SEG &&
+                (c.totalLen > kMaxSegBytes || c.chunkEnd > kMaxSegBytes || (c.isHead && c.chunkStart != 0)))) {
             mStCorrupt.fetch_add(1);
             simou3_log("recvLoop: corrupt chunk -> disconnect");
             break;

@@ -588,6 +588,77 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_frame_copy_plane(
     return copyBlob(value->data.data(), static_cast<uint32_t>(value->data.size()), static_cast<uint8_t*>(buffer), capacity, written);
 }
 
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_model_type(ms_x95_camera_t* camera, int32_t type)
+{
+    if (!validCamera(camera)) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "camera is null");
+    }
+    return guard([&]() { return camera->impl.setModelType(static_cast<movesense::ModelType>(type)); });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_model_type(ms_x95_camera_t* camera, int32_t* type)
+{
+    if (!validCamera(camera) || !type) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "camera or type is null");
+    }
+    return guard([&]() {
+        movesense::ModelType model = movesense::ModelType::Unknown;
+        const int result = camera->impl.getModelType(model);
+        if (result > 0) {
+            *type = static_cast<int32_t>(model);
+        }
+        return result;
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_frame_get_model_type(const ms_x95_frame_t* frame, int32_t* type)
+{
+    if (!validFrame(frame) || !type) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "frame or type is null");
+    }
+    *type = static_cast<int32_t>(frame->impl.modelType());
+    return MS_X95_OK;
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_frame_get_segmentations(const ms_x95_frame_t* frame, ms_x95_segmentation_t* objects,
+    uint32_t capacity, uint32_t* count, uint8_t* masks, uint32_t mask_capacity, uint32_t* mask_bytes, int32_t* coord_width, int32_t* coord_height)
+{
+    if (!validFrame(frame) || !count || !mask_bytes || !coord_width || !coord_height) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "missing segmentation output");
+    }
+    return guard([&]() {
+        const auto segments = frame->impl.segmentations();
+        *coord_width = frame->impl.detCoordW();
+        *coord_height = frame->impl.detCoordH();
+        *count = static_cast<uint32_t>(segments.size());
+        *mask_bytes = 0;
+        for (const auto& item : segments) {
+            *mask_bytes += static_cast<uint32_t>(item.mask.size());
+        }
+        if ((*count && !objects) || (*mask_bytes && !masks) || capacity < *count || mask_capacity < *mask_bytes) {
+            return fail(MS_X95_ERR_BUFFER_TOO_SMALL, "insufficient segmentation capacity");
+        }
+        uint32_t offset = 0;
+        for (size_t i = 0; i < segments.size(); ++i) {
+            const auto& item = segments[i];
+            auto& value = objects[i];
+            value.box = { item.x1, item.y1, item.x2, item.y2, item.score, item.classId };
+            value.mask_x = item.maskX;
+            value.mask_y = item.maskY;
+            value.mask_width = item.maskWidth;
+            value.mask_height = item.maskHeight;
+            value.mask_stride = item.maskStride;
+            value.mask_offset = offset;
+            value.mask_bytes = static_cast<uint32_t>(item.mask.size());
+            if (value.mask_bytes) {
+                memcpy(masks + offset, item.maskData(), value.mask_bytes);
+                offset += value.mask_bytes;
+            }
+        }
+        return MS_X95_OK;
+    });
+}
+
 extern "C" MS_X95_API int MS_X95_CALL ms_x95_frame_get_detections(
     const ms_x95_frame_t* frame, ms_x95_detection_box_t* detections, uint32_t capacity, uint32_t* count, int32_t* coord_width, int32_t* coord_height)
 {

@@ -103,6 +103,20 @@ A **passive P-type unit** has no RGB camera: `setRGB*` has no effect on the hard
 | `getIMU(std::vector<Imu>& out, int num)` | Fetch IMU samples | `out` output vector; `num` max samples, default 200; the SDK keeps only the latest 200 samples, so a slow reader loses the oldest | `>0` sample count, `0` no samples read, `-1` receiver not running |
 | `alignTimeToHost()` | Align the camera clock to the host | none | `1` on success, `-1` on failure |
 
+### Models and SEG results
+
+Use the settings channel to read or set the model. Both calls return a positive value on success. Subscribe to `TRANSFER_MODE_SEG` and call `getFrame()` for results.
+
+| API | Description |
+|---|---|
+| `camera.setModelType(type)` | Save `ModelType::Detection` (1, default) or `ModelType::Segmentation` (2). Switching during streaming attempts to resume the same subscription. |
+| `camera.getModelType(type)` | Read the configured model into `type`. |
+| `frame.modelType()` | Return the model for this frame, or `ModelType::Unknown` (0) if no valid result is available. |
+| `frame.detections()` / `frame.segmentations()` | Return boxes or instances with masks, respectively. An empty scene or a model mismatch gives an empty list. |
+| `frame.seg().data` | Raw SEG bytes. |
+| `frame.detCoordW()` / `frame.detCoordH()` | Return the inference width and height. |
+| `item.maskAt(x, y)` | Test a local mask pixel relative to `(maskX, maskY)`. |
+
 ### 2.1 Imu Structure
 
 `movesense::Imu` is defined in `include/movesense/Simou3Types.h`. Include `TRANSFER_MODE_IMU` in the subscription mask, then obtain samples through `getIMU`.

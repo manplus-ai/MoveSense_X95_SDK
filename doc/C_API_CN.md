@@ -137,6 +137,17 @@ int main(void)
 
 复制完成后，应用缓冲区里的数据与帧句柄独立；后续复用或销毁帧句柄不会改变这份副本。取帧失败或超时时，帧句柄可能仍保留上一帧，必须先检查取帧返回值，不能把旧数据当作新帧。
 
+### 模型与 SEG 结果
+
+订阅 `MS_X95_TRANSFER_MODE_SEGMENTATION` 获取结果。以下接口成功返回正数。
+
+| 接口 | 说明 |
+|---|---|
+| `ms_x95_camera_set_model_type(camera, type)` | 设置并保存 `MS_X95_MODEL_DETECTION`（1，默认）或 `MS_X95_MODEL_SEGMENTATION`（2）。 |
+| `ms_x95_camera_get_model_type(camera, &type)` | 读相机配置。 |
+| `ms_x95_frame_get_model_type(frame, &type)` | 读本帧类型，无有效结果为 `MS_X95_MODEL_UNKNOWN`（0）。 |
+| `ms_x95_frame_get_segmentations(frame, objects, capacity, &count, masks, mask_capacity, &mask_bytes, &coord_width, &coord_height)` | 复制实例和掩码。容量不足返回 `-112`，按 `count` 条、`mask_bytes` 字节分配后重读同一帧。 |
+
 ### 2.1 Imu 结构体
 
 订阅时包含 `MS_X95_TRANSFER_MODE_IMU`，再调用 `ms_x95_camera_get_imu` 读取 `ms_x95_imu_t` 数组。
