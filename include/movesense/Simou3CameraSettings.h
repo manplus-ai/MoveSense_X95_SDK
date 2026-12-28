@@ -109,6 +109,11 @@ public:
     int setRGBCalibData(unsigned char* data, int len, const calib::ImuCalibration* imu);
     int getRGBCalibData(unsigned char* data, int len, calib::ImuCalibration* imu);
 
+    int setStereoCalibData(unsigned char* data, int len, const calib::ImuCalibration* imu, const calib::ImuBias& bias);
+    int getStereoCalibData(unsigned char* data, int len, calib::ImuCalibration* imu, calib::ImuBias& bias);
+    int setRGBCalibData(unsigned char* data, int len, const calib::ImuCalibration* imu, const calib::ImuBias& bias);
+    int getRGBCalibData(unsigned char* data, int len, calib::ImuCalibration* imu, calib::ImuBias& bias);
+
     int setFrameRate(int fps);
     int getFrameRate(int& fps);
     int setDownsampleMode(int mode);
@@ -140,6 +145,10 @@ private:
     int SetCalibrationData(
         unsigned short setCommand, unsigned short getCommand, unsigned char* data, int length, int prefixBytes, const calib::ImuCalibration* imu);
     int GetCalibrationData(unsigned short command, unsigned char* data, int length, int prefixBytes, calib::ImuCalibration* imu);
+    int ReadCalibration(unsigned short command, unsigned char* data, int length, int prefixBytes,
+                        calib::ImuCalibration* imu, calib::ImuBias* bias, bool requireBiasSupport);
+    int WriteCalibration(unsigned short setCommand, unsigned short getCommand, unsigned char* data, int length, int prefixBytes,
+                         const calib::ImuCalibration* imu, const calib::ImuBias* bias);
     int ExchangeParameter(unsigned short command, unsigned char* data, unsigned short length);
     int SetCompression(unsigned short command, bool enabled, CompressionCodec codec);
     int GetCompression(unsigned short command, bool& enabled, CompressionCodec& codec);

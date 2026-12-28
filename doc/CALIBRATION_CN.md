@@ -14,6 +14,10 @@ SDK 通过标定接口读取或写入双目、RGB 和 IMU 参数。本说明定�
 | `setStereoCalibData(const calib::StereoCalibration& calibration)` | 写入双目标定参数 |
 | `getRGBCalibData(calib::RgbCalibration& calibration)` | 读取 RGB 标定参数 |
 | `setRGBCalibData(const calib::RgbCalibration& calibration)` | 写入 RGB 标定参数 |
+| `getStereoCalibData(calib::StereoCalibration& calibration, calib::ImuBias& bias)` | 读取双目标定和六轴零偏 |
+| `setStereoCalibData(const calib::StereoCalibration& calibration, const calib::ImuBias& bias)` | 写入双目标定和六轴零偏 |
+| `getRGBCalibData(calib::RgbCalibration& calibration, calib::ImuBias& bias)` | 读取 RGB 标定和六轴零偏 |
+| `setRGBCalibData(const calib::RgbCalibration& calibration, const calib::ImuBias& bias)` | 写入 RGB 标定和六轴零偏 |
 
 接口使用已建立的控制连接，相机须处于已打开状态。返回值 `>0` 表示成功，`<=0` 表示失败；读取失败时不使用输出参数。
 
@@ -146,6 +150,14 @@ w_imu = Cᵀ · M_g⁻¹ · (w_measured − A · C · a_imu)
 ```
 
 公式中的加速度计量测（比力）单位为 m/s²，角速度单位为 rad/s。内参矩阵不包含一次录制中估计出的加性零偏；修正后的量仍表达在 IMU 参考系中。
+
+### 5.3 六轴零偏
+
+`calib::ImuBias` 包含按 X、Y、Z 排列的 `float accelBias[3]`（m/s²）、`float gyroBias[3]`（rad/s）和 `bool valid`。读取成功后仅在 `valid=true` 时使用该通道的零偏。全零也可以是有效标定值。未标定或仅支持旧版 IMU 参数的固件返回 `valid=false`。
+
+写入需同时提供完整内参和有效零偏。固件不支持时返回 `SIMOU3_ERR_NOT_SUPPORTED`。使用不带零偏的旧接口重写标定会使该通道的零偏失效。
+
+`getIMU()` 仍输出原始值。换算到上述物理单位后，分别从加速度计、陀螺仪的量测中减去对应零偏，再应用 5.2 节的内参修正。每组零偏应与同一次标定的内参配套使用。
 
 ## 6. 使用约定
 

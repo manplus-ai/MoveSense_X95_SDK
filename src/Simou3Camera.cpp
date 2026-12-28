@@ -620,7 +620,27 @@ void unpackStereoCamera(const float* in, calib::StereoCamera& value, int intrins
 
 } // namespace
 
+int Simou3Camera::setStereoCalibData(unsigned char* data, int len, const calib::ImuCalibration* imu, const calib::ImuBias& bias)
+{
+    return mSimou3CameraSettings.setStereoCalibData(data, len, imu, bias);
+}
+
+int Simou3Camera::getStereoCalibData(unsigned char* data, int len, calib::ImuCalibration* imu, calib::ImuBias& bias)
+{
+    return mSimou3CameraSettings.getStereoCalibData(data, len, imu, bias);
+}
+
 int Simou3Camera::setStereoCalibData(const calib::StereoCalibration& calibration)
+{
+    return WriteStereoCalibration(calibration, nullptr);
+}
+
+int Simou3Camera::setStereoCalibData(const calib::StereoCalibration& calibration, const calib::ImuBias& bias)
+{
+    return WriteStereoCalibration(calibration, &bias);
+}
+
+int Simou3Camera::WriteStereoCalibration(const calib::StereoCalibration& calibration, const calib::ImuBias* bias)
 {
     float data[calib::kStereoCalibFloats] = { 0.0f };
     packStereoCamera(calibration.left, data, calib::kStereoLeftIntrinsics, calib::kStereoLeftInverseRectifyRowMajor, calib::kStereoLeftDistortion);
@@ -633,14 +653,29 @@ int Simou3Camera::setStereoCalibData(const calib::StereoCalibration& calibration
     data[calib::kStereoNegativeBaselineMm] = calibration.negativeBaselineMm;
     packImu(calibration.imu, data + calib::kStereoImuSegment);
 
+    if (bias) {
+        return setStereoCalibData(reinterpret_cast<unsigned char*>(data), calib::kStereoCalibBytes, &calibration.imu, *bias);
+    }
     return setStereoCalibData(reinterpret_cast<unsigned char*>(data), calib::kStereoCalibBytes, &calibration.imu);
 }
 
 int Simou3Camera::getStereoCalibData(calib::StereoCalibration& calibration)
 {
+    return ReadStereoCalibration(calibration, nullptr);
+}
+
+int Simou3Camera::getStereoCalibData(calib::StereoCalibration& calibration, calib::ImuBias& bias)
+{
+    return ReadStereoCalibration(calibration, &bias);
+}
+
+int Simou3Camera::ReadStereoCalibration(calib::StereoCalibration& calibration, calib::ImuBias* bias)
+{
     float data[calib::kStereoCalibFloats] = { 0.0f };
     calib::ImuCalibration imu;
-    int ret = getStereoCalibData(reinterpret_cast<unsigned char*>(data), calib::kStereoCalibBytes, &imu);
+    auto* bytes = reinterpret_cast<unsigned char*>(data);
+    int ret = bias ? getStereoCalibData(bytes, calib::kStereoCalibBytes, &imu, *bias)
+                   : getStereoCalibData(bytes, calib::kStereoCalibBytes, &imu);
     if (ret == SIMOU3_ERR_NOT_SUPPORTED) {
         ret = getStereoCalibData(reinterpret_cast<unsigned char*>(data), calib::kStereoCalibBytes);
     }
@@ -662,7 +697,27 @@ int Simou3Camera::getStereoCalibData(calib::StereoCalibration& calibration)
     return ret;
 }
 
+int Simou3Camera::setRGBCalibData(unsigned char* data, int len, const calib::ImuCalibration* imu, const calib::ImuBias& bias)
+{
+    return mSimou3CameraSettings.setRGBCalibData(data, len, imu, bias);
+}
+
+int Simou3Camera::getRGBCalibData(unsigned char* data, int len, calib::ImuCalibration* imu, calib::ImuBias& bias)
+{
+    return mSimou3CameraSettings.getRGBCalibData(data, len, imu, bias);
+}
+
 int Simou3Camera::setRGBCalibData(const calib::RgbCalibration& calibration)
+{
+    return WriteRgbCalibration(calibration, nullptr);
+}
+
+int Simou3Camera::setRGBCalibData(const calib::RgbCalibration& calibration, const calib::ImuBias& bias)
+{
+    return WriteRgbCalibration(calibration, &bias);
+}
+
+int Simou3Camera::WriteRgbCalibration(const calib::RgbCalibration& calibration, const calib::ImuBias* bias)
 {
     float data[calib::kRgbCalibFloats] = { 0.0f };
     memcpy(data, calibration.reserved, sizeof(calibration.reserved));
@@ -678,14 +733,29 @@ int Simou3Camera::setRGBCalibData(const calib::RgbCalibration& calibration)
     memcpy(data + calib::kRgbTranslationMm, calibration.registeredTranslation, sizeof(calibration.registeredTranslation));
     packImu(calibration.imu, data + calib::kRgbImuSegment);
 
+    if (bias) {
+        return setRGBCalibData(reinterpret_cast<unsigned char*>(data), calib::kRgbCalibBytes, &calibration.imu, *bias);
+    }
     return setRGBCalibData(reinterpret_cast<unsigned char*>(data), calib::kRgbCalibBytes, &calibration.imu);
 }
 
 int Simou3Camera::getRGBCalibData(calib::RgbCalibration& calibration)
 {
+    return ReadRgbCalibration(calibration, nullptr);
+}
+
+int Simou3Camera::getRGBCalibData(calib::RgbCalibration& calibration, calib::ImuBias& bias)
+{
+    return ReadRgbCalibration(calibration, &bias);
+}
+
+int Simou3Camera::ReadRgbCalibration(calib::RgbCalibration& calibration, calib::ImuBias* bias)
+{
     float data[calib::kRgbCalibFloats] = { 0.0f };
     calib::ImuCalibration imu;
-    int ret = getRGBCalibData(reinterpret_cast<unsigned char*>(data), calib::kRgbCalibBytes, &imu);
+    auto* bytes = reinterpret_cast<unsigned char*>(data);
+    int ret = bias ? getRGBCalibData(bytes, calib::kRgbCalibBytes, &imu, *bias)
+                   : getRGBCalibData(bytes, calib::kRgbCalibBytes, &imu);
     if (ret == SIMOU3_ERR_NOT_SUPPORTED) {
         ret = getRGBCalibData(reinterpret_cast<unsigned char*>(data), calib::kRgbCalibBytes);
     }

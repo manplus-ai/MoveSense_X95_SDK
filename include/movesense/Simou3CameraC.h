@@ -250,6 +250,12 @@ typedef struct ms_x95_imu_intrinsics {
     float gyro_c[9];
 } ms_x95_imu_intrinsics_t;
 
+typedef struct ms_x95_imu_bias {
+    float accel_bias[3];
+    float gyro_bias[3];
+    int32_t valid;
+} ms_x95_imu_bias_t;
+
 typedef struct ms_x95_stereo_camera_calibration {
     ms_x95_intrinsics_t intrinsics;
     float inverse_rectify[9];
@@ -407,6 +413,19 @@ MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_calibration_ex(
     ms_x95_camera_t* camera, const ms_x95_rgb_calibration_t* calibration, const ms_x95_imu_intrinsics_t* intrinsics);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_calibration_ex(
     ms_x95_camera_t* camera, ms_x95_rgb_calibration_t* calibration, ms_x95_imu_intrinsics_t* intrinsics, int32_t* has_intrinsics);
+
+MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_calibration_with_bias(
+    ms_x95_camera_t* camera, const ms_x95_stereo_calibration_t* calibration, const ms_x95_imu_intrinsics_t* intrinsics,
+    const ms_x95_imu_bias_t* bias);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_stereo_calibration_with_bias(
+    ms_x95_camera_t* camera, ms_x95_stereo_calibration_t* calibration, ms_x95_imu_intrinsics_t* intrinsics,
+    int32_t* has_intrinsics, ms_x95_imu_bias_t* bias);
+MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_calibration_with_bias(
+    ms_x95_camera_t* camera, const ms_x95_rgb_calibration_t* calibration, const ms_x95_imu_intrinsics_t* intrinsics,
+    const ms_x95_imu_bias_t* bias);
+MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_calibration_with_bias(
+    ms_x95_camera_t* camera, ms_x95_rgb_calibration_t* calibration, ms_x95_imu_intrinsics_t* intrinsics,
+    int32_t* has_intrinsics, ms_x95_imu_bias_t* bias);
 
 MS_X95_API int MS_X95_CALL ms_x95_camera_set_frame_rate(ms_x95_camera_t* camera, int32_t fps);
 MS_X95_API int MS_X95_CALL ms_x95_camera_get_frame_rate(ms_x95_camera_t* camera, int32_t* fps);

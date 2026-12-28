@@ -19,6 +19,9 @@ constexpr int kImuSegmentFloats = 17;
 constexpr int kImuIntrinsicsFloats = 36;
 constexpr int kImuExtensionHeaderBytes = 8;
 constexpr unsigned int kImuExtensionTag = 0x314d5549u;
+constexpr unsigned int kImuBiasTag = 0x324d5549u;
+constexpr int kImuBiasBytes = 6 * sizeof(float);
+constexpr int kImuWithBias = 3;
 constexpr int kStereoExtendedCalibBytes = kStereoCalibBytes + kImuExtensionHeaderBytes + kImuIntrinsicsFloats * 4;
 constexpr int kRgbExtendedCalibBytes = kRgbCalibBytes + kImuExtensionHeaderBytes + kImuIntrinsicsFloats * 4;
 
@@ -60,6 +63,12 @@ struct Intrinsics {
     float fy = 0.0f;
     float cx = 0.0f;
     float cy = 0.0f;
+};
+
+struct ImuBias {
+    float accelBias[3] = {};
+    float gyroBias[3] = {};
+    bool valid = false;
 };
 
 struct ImuCalibration {
