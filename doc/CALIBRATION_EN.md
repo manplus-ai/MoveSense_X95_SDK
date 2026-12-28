@@ -14,6 +14,10 @@ The following structure-based interfaces belong to `movesense::Simou3Camera`. Pa
 | `setStereoCalibData(const calib::StereoCalibration& calibration)` | Write stereo calibration |
 | `getRGBCalibData(calib::RgbCalibration& calibration)` | Read RGB calibration |
 | `setRGBCalibData(const calib::RgbCalibration& calibration)` | Write RGB calibration |
+| `getStereoCalibData(calib::StereoCalibration& calibration, calib::ImuBias& bias)` | Read stereo calibration and IMU bias |
+| `setStereoCalibData(const calib::StereoCalibration& calibration, const calib::ImuBias& bias)` | Write stereo calibration and IMU bias |
+| `getRGBCalibData(calib::RgbCalibration& calibration, calib::ImuBias& bias)` | Read RGB calibration and IMU bias |
+| `setRGBCalibData(const calib::RgbCalibration& calibration, const calib::ImuBias& bias)` | Write RGB calibration and IMU bias |
 
 These interfaces use an established control connection, and the camera must be open. A return value `>0` indicates success; `<=0` indicates failure. Do not use output parameters from a failed read.
 
@@ -146,6 +150,14 @@ w_imu = Cᵀ · M_g⁻¹ · (w_measured − A · C · a_imu)
 ```
 
 Accelerometer measurements (specific force) in these equations are in m/s², and angular velocity is in rad/s. The intrinsic matrices do not contain additive biases estimated during an individual recording. Corrected quantities remain expressed in the IMU reference frame.
+
+### 5.3 IMU Bias
+
+`calib::ImuBias` contains `float accelBias[3]` (m/s²), `float gyroBias[3]` (rad/s) in X, Y, Z order and `bool valid`. After a successful read, use the bias only if `valid` is true. All six values can legitimately be zero. Missing bias data and firmware supporting only the previous IMU format yield `valid=false`.
+
+Writes require complete IMU intrinsics and a valid bias. Firmware without bias support returns `SIMOU3_ERR_NOT_SUPPORTED`. Rewriting a channel through a legacy calibration setter invalidates its stored bias.
+
+`getIMU()` keeps returning raw samples. Convert them to the units above, subtract each bias in the corresponding measurement axes, then apply the intrinsic correction in section 5.2. Use the bias and matrices from the same calibration.
 
 ## 6. Usage Conventions
 

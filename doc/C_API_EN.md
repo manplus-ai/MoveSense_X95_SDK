@@ -276,6 +276,10 @@ Open the settings channel before reading or writing calibration, and wait until 
 
 Basic structured setters write geometry only and may invalidate the matching IMU calibration on supported firmware. Use the `_ex` interfaces for complete IMU calibration. Their `ms_x95_imu_intrinsics_t` contains `accel_m`, `gyro_m`, `gyro_a` and `gyro_c` as row-major 3×3 matrices. On a read, use the matrices only if `has_intrinsics` is `1`. Support depends on camera firmware.
 
+The bias functions are `ms_x95_camera_get_stereo_calibration_with_bias`, `ms_x95_camera_set_stereo_calibration_with_bias`, `ms_x95_camera_get_rgb_calibration_with_bias` and `ms_x95_camera_set_rgb_calibration_with_bias`. Each accepts the corresponding `_ex` parameters followed by `ms_x95_imu_bias_t* bias`. Setters take a const pointer.
+
+`accel_bias[3]` (m/s²) and `gyro_bias[3]` (rad/s) use X, Y, Z order. Use them after a successful read with `bias->valid == 1`. Supply complete intrinsic matrices and set `valid` to 1 when writing. Legacy setters invalidate the stored bias for that channel.
+
 ## 9. Frame rate and downsampling
 
 | Interface | Function | Parameters | Returns |

@@ -276,6 +276,10 @@ int main(void)
 
 基础结构体写接口只写相机几何，支持几何单独写入的固件会使对应的 IMU 标定失效。完整 IMU 标定使用 `_ex` 接口，`ms_x95_imu_intrinsics_t` 的 `accel_m`、`gyro_m`、`gyro_a`、`gyro_c` 均为按行存放的 3×3 矩阵。读取后仅在 `has_intrinsics` 为 `1` 时使用矩阵。具体支持情况取决于相机固件。
 
+六轴零偏接口为 `ms_x95_camera_get_stereo_calibration_with_bias`、`ms_x95_camera_set_stereo_calibration_with_bias`、`ms_x95_camera_get_rgb_calibration_with_bias` 和 `ms_x95_camera_set_rgb_calibration_with_bias`。参数沿用对应的 `_ex` 接口，末尾增加 `ms_x95_imu_bias_t* bias`，写入时为只读指针。
+
+`accel_bias[3]`（m/s²）和 `gyro_bias[3]`（rad/s）按 X、Y、Z 排列。读取成功且 `bias->valid == 1` 时可用。写入时须传完整内参并将 `valid` 设为 1。原有写接口不携带零偏，会使对应通道的零偏失效。
+
 ## 九、帧率与降采样
 
 | 接口名称                                                                                                                                         | 功能               | 参数含义                                   | 返回值      |

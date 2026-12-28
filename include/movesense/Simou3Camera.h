@@ -138,6 +138,16 @@ public:
     int setRGBCalibData(const calib::RgbCalibration& calibration);
     int getRGBCalibData(calib::RgbCalibration& calibration);
 
+    int setStereoCalibData(const calib::StereoCalibration& calibration, const calib::ImuBias& bias);
+    int getStereoCalibData(calib::StereoCalibration& calibration, calib::ImuBias& bias);
+    int setRGBCalibData(const calib::RgbCalibration& calibration, const calib::ImuBias& bias);
+    int getRGBCalibData(calib::RgbCalibration& calibration, calib::ImuBias& bias);
+
+    int setStereoCalibData(unsigned char* data, int len, const calib::ImuCalibration* imu, const calib::ImuBias& bias);
+    int getStereoCalibData(unsigned char* data, int len, calib::ImuCalibration* imu, calib::ImuBias& bias);
+    int setRGBCalibData(unsigned char* data, int len, const calib::ImuCalibration* imu, const calib::ImuBias& bias);
+    int getRGBCalibData(unsigned char* data, int len, calib::ImuCalibration* imu, calib::ImuBias& bias);
+
     int setFrameRate(int fps);
     int getFrameRate(int& fps);
     int setDownsampleMode(int mode);
@@ -179,6 +189,10 @@ public:
     static std::vector<CameraInfo> scanCamerasAllInterfaces(int port = 5004, int timeoutMS = 2000);
 
 private:
+    int WriteStereoCalibration(const calib::StereoCalibration& calibration, const calib::ImuBias* bias);
+    int ReadStereoCalibration(calib::StereoCalibration& calibration, calib::ImuBias* bias);
+    int WriteRgbCalibration(const calib::RgbCalibration& calibration, const calib::ImuBias* bias);
+    int ReadRgbCalibration(calib::RgbCalibration& calibration, calib::ImuBias* bias);
     int OpenStreamLocked(int mode);
     int OpenSettings();
     int CloseSettings();

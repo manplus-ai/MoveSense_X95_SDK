@@ -1519,6 +1519,90 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_calibration_ex(
     });
 }
 
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_stereo_calibration_with_bias(
+    ms_x95_camera_t* camera, const ms_x95_stereo_calibration_t* calibration, const ms_x95_imu_intrinsics_t* intrinsics,
+    const ms_x95_imu_bias_t* bias)
+{
+    if (!validCamera(camera) || !calibration || !intrinsics || !bias || bias->valid != 1) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "Invalid calibration or IMU bias");
+    }
+    return guard([&]() {
+        movesense::calib::StereoCalibration value;
+        movesense::calib::ImuBias offset;
+        packStereoCalibration(*calibration, value);
+        packImuIntrinsics(*intrinsics, value.imu);
+        std::memcpy(offset.accelBias, bias->accel_bias, sizeof(offset.accelBias));
+        std::memcpy(offset.gyroBias, bias->gyro_bias, sizeof(offset.gyroBias));
+        offset.valid = true;
+        return camera->impl.setStereoCalibData(value, offset);
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_stereo_calibration_with_bias(
+    ms_x95_camera_t* camera, ms_x95_stereo_calibration_t* calibration, ms_x95_imu_intrinsics_t* intrinsics,
+    int32_t* has_intrinsics, ms_x95_imu_bias_t* bias)
+{
+    if (!validCamera(camera) || !calibration || !intrinsics || !has_intrinsics || !bias) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "Invalid calibration or IMU bias output");
+    }
+    *bias = {};
+    return guard([&]() {
+        movesense::calib::StereoCalibration value;
+        movesense::calib::ImuBias offset;
+        const int result = camera->impl.getStereoCalibData(value, offset);
+        if (result > 0) {
+            unpackStereoCalibration(value, *calibration);
+            unpackImuIntrinsics(value.imu, *intrinsics, *has_intrinsics);
+            std::memcpy(bias->accel_bias, offset.accelBias, sizeof(offset.accelBias));
+            std::memcpy(bias->gyro_bias, offset.gyroBias, sizeof(offset.gyroBias));
+            bias->valid = offset.valid ? 1 : 0;
+        }
+        return result;
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_rgb_calibration_with_bias(
+    ms_x95_camera_t* camera, const ms_x95_rgb_calibration_t* calibration, const ms_x95_imu_intrinsics_t* intrinsics,
+    const ms_x95_imu_bias_t* bias)
+{
+    if (!validCamera(camera) || !calibration || !intrinsics || !bias || bias->valid != 1) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "Invalid calibration or IMU bias");
+    }
+    return guard([&]() {
+        movesense::calib::RgbCalibration value;
+        movesense::calib::ImuBias offset;
+        packRgbCalibration(*calibration, value);
+        packImuIntrinsics(*intrinsics, value.imu);
+        std::memcpy(offset.accelBias, bias->accel_bias, sizeof(offset.accelBias));
+        std::memcpy(offset.gyroBias, bias->gyro_bias, sizeof(offset.gyroBias));
+        offset.valid = true;
+        return camera->impl.setRGBCalibData(value, offset);
+    });
+}
+
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_get_rgb_calibration_with_bias(
+    ms_x95_camera_t* camera, ms_x95_rgb_calibration_t* calibration, ms_x95_imu_intrinsics_t* intrinsics,
+    int32_t* has_intrinsics, ms_x95_imu_bias_t* bias)
+{
+    if (!validCamera(camera) || !calibration || !intrinsics || !has_intrinsics || !bias) {
+        return fail(MS_X95_ERR_INVALID_ARGUMENT, "Invalid calibration or IMU bias output");
+    }
+    *bias = {};
+    return guard([&]() {
+        movesense::calib::RgbCalibration value;
+        movesense::calib::ImuBias offset;
+        const int result = camera->impl.getRGBCalibData(value, offset);
+        if (result > 0) {
+            unpackRgbCalibration(value, *calibration);
+            unpackImuIntrinsics(value.imu, *intrinsics, *has_intrinsics);
+            std::memcpy(bias->accel_bias, offset.accelBias, sizeof(offset.accelBias));
+            std::memcpy(bias->gyro_bias, offset.gyroBias, sizeof(offset.gyroBias));
+            bias->valid = offset.valid ? 1 : 0;
+        }
+        return result;
+    });
+}
+
 extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_set_frame_rate(ms_x95_camera_t* c, int32_t value)
 {
     return validCamera(c) ? guard([&]() {

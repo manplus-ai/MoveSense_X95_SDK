@@ -1542,8 +1542,51 @@ int Simou3CameraSettings::getRGBCalibData(unsigned char* data, int len)
     return ret;
 }
 
+int Simou3CameraSettings::setStereoCalibData(unsigned char* data, int len, const calib::ImuCalibration* imu, const calib::ImuBias& bias)
+{
+    return WriteCalibration(CMD_TYPE_SET_STEREO_CALIB_DATA, CMD_TYPE_GET_STEREO_CALIB_DATA,
+                            data, len, calib::kStereoCalibBytes, imu, &bias);
+}
+
+int Simou3CameraSettings::getStereoCalibData(unsigned char* data, int len, calib::ImuCalibration* imu, calib::ImuBias& bias)
+{
+    std::lock_guard<std::mutex> lock(mCommandMutex);
+    return ReadCalibration(CMD_TYPE_GET_STEREO_CALIB_DATA, data, len, calib::kStereoCalibBytes, imu, &bias, false);
+}
+
+int Simou3CameraSettings::setRGBCalibData(unsigned char* data, int len, const calib::ImuCalibration* imu, const calib::ImuBias& bias)
+{
+    return WriteCalibration(CMD_TYPE_SET_RGB_CALIB_DATA, CMD_TYPE_GET_RGB_CALIB_DATA,
+                            data, len, calib::kRgbCalibBytes, imu, &bias);
+}
+
+int Simou3CameraSettings::getRGBCalibData(unsigned char* data, int len, calib::ImuCalibration* imu, calib::ImuBias& bias)
+{
+    std::lock_guard<std::mutex> lock(mCommandMutex);
+    return ReadCalibration(CMD_TYPE_GET_RGB_CALIB_DATA, data, len, calib::kRgbCalibBytes, imu, &bias, false);
+}
+
 int Simou3CameraSettings::GetCalibrationData(unsigned short command, unsigned char* data, int length, int prefixBytes, calib::ImuCalibration* imu)
 {
+    return ReadCalibration(command, data, length, prefixBytes, imu, nullptr, false);
+}
+
+static bool ValidImuBias(const calib::ImuBias& bias)
+{
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!std::isfinite(bias.accelBias[axis]) || !std::isfinite(bias.gyroBias[axis])) {
+            return false;
+        }
+    }
+    return bias.valid;
+}
+
+int Simou3CameraSettings::ReadCalibration(unsigned short command, unsigned char* data, int length, int prefixBytes,
+                                          calib::ImuCalibration* imu, calib::ImuBias* bias, bool requireBiasSupport)
+{
+    if (bias) {
+        *bias = {};
+    }
     if (!data || !imu || length != prefixBytes) {
         return SIMOU3_ERR_CONFIG_INVALID;
     }
@@ -1551,26 +1594,44 @@ int Simou3CameraSettings::GetCalibrationData(unsigned short command, unsigned ch
     *imu = calib::ImuCalibration();
     const int packetBytes = prefixBytes + calib::kImuExtensionHeaderBytes + calib::kImuIntrinsicsFloats * 4;
     std::vector<unsigned char> packet(packetBytes, 0);
-    int result = sendGetCmd(command, static_cast<unsigned short>(packetBytes));
-    if (result != packetBytes + 7) {
-        return result <= 0 ? result : -1;
-    }
-    result = mSock.recvBlock(packet.data(), packetBytes);
-    if (result != packetBytes) {
-        return result <= 0 ? result : -1;
-    }
-
     uint32_t tag = 0;
     int32_t status = 0;
-    memcpy(&tag, packet.data() + prefixBytes, 4);
-    memcpy(&status, packet.data() + prefixBytes + 4, 4);
-    if (tag != calib::kImuExtensionTag) {
+    const auto exchange = [&]() {
+        const auto bytes = static_cast<unsigned short>(packet.size());
+        if (bias) {
+            memcpy(packet.data() + prefixBytes, &calib::kImuBiasTag, sizeof(tag));
+        }
+        int result = sendCmd(command, bytes, packet.data());
+        if (result != bytes + 7) {
+            return result <= 0 ? result : -1;
+        }
+        result = mSock.recvBlock(packet.data(), bytes);
+        if (result != bytes) {
+            return result <= 0 ? result : -1;
+        }
+        memcpy(&tag, packet.data() + prefixBytes, sizeof(tag));
+        memcpy(&status, packet.data() + prefixBytes + sizeof(tag), sizeof(status));
+        return status < 0 ? static_cast<int>(status) : static_cast<int>(bytes);
+    };
+    int result = exchange();
+    if (result <= 0) {
+        return result;
+    }
+    const bool supported = bias && tag == calib::kImuBiasTag;
+    if (supported) {
+        packet.assign(packetBytes + calib::kImuBiasBytes, 0);
+        result = exchange();
+        if (result <= 0) {
+            return result;
+        }
+        if (tag != calib::kImuBiasTag) {
+            return SIMOU3_ERR_CONFIG_INVALID;
+        }
+    } else if (requireBiasSupport || tag != calib::kImuExtensionTag) {
         return SIMOU3_ERR_NOT_SUPPORTED;
     }
-    if (status < 0) {
-        return status;
-    }
-    if (status != 0 && status != 1) {
+    const bool hasBias = supported && status == calib::kImuWithBias;
+    if (!hasBias && status != 0 && status != 1) {
         return SIMOU3_ERR_CONFIG_INVALID;
     }
 
@@ -1578,7 +1639,7 @@ int Simou3CameraSettings::GetCalibrationData(unsigned short command, unsigned ch
     memcpy(prefix, packet.data(), prefixBytes);
     const int imuOffset = prefixBytes == calib::kStereoCalibBytes ? calib::kStereoImuSegment : calib::kRgbImuSegment;
     const float* segment = prefix + imuOffset;
-    if (status == 1) {
+    if (status == 1 || hasBias) {
         float values[calib::kImuIntrinsicsFloats];
         memcpy(values, packet.data() + prefixBytes + calib::kImuExtensionHeaderBytes, sizeof(values));
         if (!IsValidImuIntrinsics(values) || !IsValidImuSegment(segment)) {
@@ -1588,6 +1649,16 @@ int Simou3CameraSettings::GetCalibrationData(unsigned short command, unsigned ch
         memcpy(imu->gyroM, values + 9, 9 * sizeof(float));
         memcpy(imu->gyroA, values + 18, 9 * sizeof(float));
         memcpy(imu->gyroC, values + 27, 9 * sizeof(float));
+        if (hasBias) {
+            calib::ImuBias decoded;
+            memcpy(decoded.accelBias, packet.data() + packetBytes, sizeof(decoded.accelBias));
+            memcpy(decoded.gyroBias, packet.data() + packetBytes + sizeof(decoded.accelBias), sizeof(decoded.gyroBias));
+            decoded.valid = true;
+            if (!ValidImuBias(decoded)) {
+                return SIMOU3_ERR_CONFIG_INVALID;
+            }
+            *bias = decoded;
+        }
         imu->hasIntrinsics = true;
     }
     imu->gyroNoiseDensity = segment[0];
@@ -1604,8 +1675,14 @@ int Simou3CameraSettings::GetCalibrationData(unsigned short command, unsigned ch
 int Simou3CameraSettings::SetCalibrationData(
     unsigned short setCommand, unsigned short getCommand, unsigned char* data, int length, int prefixBytes, const calib::ImuCalibration* imu)
 {
+    return WriteCalibration(setCommand, getCommand, data, length, prefixBytes, imu, nullptr);
+}
+
+int Simou3CameraSettings::WriteCalibration(unsigned short setCommand, unsigned short getCommand, unsigned char* data, int length,
+                                           int prefixBytes, const calib::ImuCalibration* imu, const calib::ImuBias* bias)
+{
     std::lock_guard<std::mutex> lock(mCommandMutex);
-    if (!data || !imu || !imu->hasIntrinsics || length != prefixBytes) {
+    if (!data || !imu || !imu->hasIntrinsics || length != prefixBytes || (bias && !ValidImuBias(*bias))) {
         return SIMOU3_ERR_CONFIG_INVALID;
     }
     float values[calib::kImuIntrinsicsFloats];
@@ -1619,16 +1696,22 @@ int Simou3CameraSettings::SetCalibrationData(
 
     std::vector<unsigned char> previous(prefixBytes, 0);
     calib::ImuCalibration previousImu;
-    int result = GetCalibrationData(getCommand, previous.data(), prefixBytes, prefixBytes, &previousImu);
+    calib::ImuBias current;
+    int result = ReadCalibration(getCommand, previous.data(), prefixBytes, prefixBytes, &previousImu, bias ? &current : nullptr, bias != nullptr);
     if (result <= 0) {
         return result;
     }
 
-    const int packetBytes = prefixBytes + calib::kImuExtensionHeaderBytes + sizeof(values);
+    const int biasOffset = prefixBytes + calib::kImuExtensionHeaderBytes + sizeof(values);
+    const int packetBytes = biasOffset + (bias ? calib::kImuBiasBytes : 0);
     std::vector<unsigned char> packet(packetBytes, 0);
     memcpy(packet.data(), data, prefixBytes);
-    const uint32_t tag = calib::kImuExtensionTag;
-    const int32_t requestedStatus = 1;
+    const uint32_t tag = bias ? calib::kImuBiasTag : calib::kImuExtensionTag;
+    const int32_t requestedStatus = bias ? calib::kImuWithBias : 1;
+    if (bias) {
+        memcpy(packet.data() + biasOffset, bias->accelBias, sizeof(bias->accelBias));
+        memcpy(packet.data() + biasOffset + sizeof(bias->accelBias), bias->gyroBias, sizeof(bias->gyroBias));
+    }
     memcpy(packet.data() + prefixBytes, &tag, 4);
     memcpy(packet.data() + prefixBytes + 4, &requestedStatus, 4);
     memcpy(packet.data() + prefixBytes + calib::kImuExtensionHeaderBytes, values, sizeof(values));
@@ -1644,15 +1727,19 @@ int Simou3CameraSettings::SetCalibrationData(
     int32_t status = 0;
     memcpy(&replyTag, packet.data() + prefixBytes, 4);
     memcpy(&status, packet.data() + prefixBytes + 4, 4);
-    if (replyTag != tag || status != 1) {
+    if (replyTag != tag || status != requestedStatus) {
         return status < 0 ? status : SIMOU3_ERR_STORAGE_FAILED;
     }
 
     std::vector<unsigned char> readBack(prefixBytes, 0);
     calib::ImuCalibration readImu;
-    result = GetCalibrationData(getCommand, readBack.data(), prefixBytes, prefixBytes, &readImu);
+    result = ReadCalibration(getCommand, readBack.data(), prefixBytes, prefixBytes, &readImu, bias ? &current : nullptr, bias != nullptr);
     if (result <= 0) {
         return result;
+    }
+    if (bias && (!current.valid || memcmp(current.accelBias, bias->accelBias, sizeof(current.accelBias)) != 0 ||
+                 memcmp(current.gyroBias, bias->gyroBias, sizeof(current.gyroBias)) != 0)) {
+        return SIMOU3_ERR_STORAGE_FAILED;
     }
     float readValues[calib::kImuIntrinsicsFloats];
     PackImuIntrinsics(readImu, readValues);
