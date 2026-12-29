@@ -220,6 +220,15 @@ void Simou3Net::shutdownSock()
 
 int Simou3Net::sendBlock(const void* buf, int len)
 {
+    const int result = SendStream(buf, len);
+    if (result < 0) {
+        closeSock();
+    }
+    return result;
+}
+
+int Simou3Net::SendStream(const void* buf, int len)
+{
     int need = len;
     const unsigned char* p = static_cast<const unsigned char*>(buf);
     while (1) {
@@ -230,12 +239,10 @@ int Simou3Net::sendBlock(const void* buf, int len)
                 continue;
             }
             simou3_log("sendBlock -1, ERROR: " + std::to_string(error));
-            closeSock();
             return -1;
         }
         if (n == 0) {
             simou3_log("sendBlock -2");
-            closeSock();
             return -2;
         }
         need -= n;

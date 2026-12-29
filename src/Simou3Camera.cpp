@@ -35,6 +35,16 @@ int Simou3Camera::openCamera(int mode)
     return OpenStreamLocked(mode);
 }
 
+int Simou3Camera::subscribe(int mode)
+{
+    std::lock_guard<std::mutex> lock(mSettingsStateMutex);
+    if (!mSimou3CameraTransfer.Subscribe(mode)) {
+        return -1;
+    }
+    mTransferMode = mode;
+    return 1;
+}
+
 int Simou3Camera::OpenStreamLocked(int mode)
 {
     mTransferMode = mode;

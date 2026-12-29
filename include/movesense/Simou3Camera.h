@@ -21,6 +21,7 @@ public:
 
     bool isCameraOnline();
     int openCamera(int mode);
+    int subscribe(int mode);
     int closeCamera();
 
     bool getFrame(MovesenseFrame& out);

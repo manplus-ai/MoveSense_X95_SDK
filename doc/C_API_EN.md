@@ -113,6 +113,7 @@ The data channel (TCP 5001) and the settings channel (TCP 5002) can be used inde
 | `ms_x95_camera_is_online(ms_x95_camera_t* camera)` | Probe the handle’s camera address | `camera` camera handle | `1` online, `0` offline, `<0` on error |
 | `ms_x95_camera_is_online_at(ms_x95_camera_t* camera, const char* ip)` | Probe a specified address | `ip` target address | `1` online, `0` offline, `<0` on error |
 | `ms_x95_camera_open_stream(ms_x95_camera_t* camera, uint32_t mode)` | Open the data channel | `mode` bitwise OR of `MS_X95_TRANSFER_MODE_*` masks | `1` on success, `<0` on failure |
+| `ms_x95_camera_subscribe(ms_x95_camera_t* camera, uint32_t mode)` | Replace the subscription on an active stream. Requires firmware with live switching support. Use `ms_x95_camera_open_stream()` for older firmware. | `mode` is the full mask. Empty packets are allowed until the first complete frame or 5 seconds, whichever comes first. The user setting then applies. | `1` if sent, `<0` on failure |
 | `ms_x95_camera_close_stream(ms_x95_camera_t* camera)` | Stop receiving and close the data channel | `camera` camera handle | `1` on success, `<0` on failure |
 | `ms_x95_camera_open_settings(ms_x95_camera_t* camera)` / `ms_x95_camera_close_settings(ms_x95_camera_t* camera)` | Open or close the settings channel | `camera` camera handle | `1` on success, `<0` on failure |
 

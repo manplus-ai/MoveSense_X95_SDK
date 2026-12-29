@@ -17,6 +17,9 @@ namespace movesense {
 
 static constexpr uint8_t kWireJpegY8 = 4;
 static constexpr uint8_t kWireJpegNv21 = 5;
+static constexpr int64_t kSubscriptionGraceUs = 5000000;
+static constexpr uint32_t kImageMask = TRANSFER_MODE_L_ORIGN | TRANSFER_MODE_R_ORIGN | TRANSFER_MODE_RGB_ORIGN |
+    TRANSFER_MODE_L_RECTIFIED | TRANSFER_MODE_R_RECTIFIED | TRANSFER_MODE_RGB_RECTIFIED | TRANSFER_MODE_DEPTH | TRANSFER_MODE_SEG;
 
 struct Simou3ChunkHdr {
     uint32_t fc = 0, chunkStart = 0, chunkEnd = 0, totalLen = 0;
@@ -51,6 +54,7 @@ public:
     int64_t GetOffset() const;
 
     std::mutex m_mutex;
+    int64_t m_emptyDeadlineUs = 0;
 
 private:
     int64_t OffsetAt(int64_t nowUs) const;
@@ -214,15 +218,48 @@ bool Simou3CameraTransfer::connectToCamera(int mode)
     return true;
 }
 
+bool Simou3CameraTransfer::SendMode(uint32_t mask)
+{
+    unsigned char msg[8] = { 'M', 'O', 'D', 'E' };
+    std::memcpy(msg + 4, &mask, sizeof(mask));
+    if (mSock.SendStream(msg, sizeof(msg)) != sizeof(msg)) {
+        simou3_log("SendMode: send MODE failed");
+        return false;
+    }
+    return true;
+}
+
+bool Simou3CameraTransfer::Subscribe(int mode)
+{
+    const uint32_t mask = static_cast<uint32_t>(mode);
+    if (mask == 0 || (mask & ~(kImageMask | TRANSFER_MODE_IMU)) != 0) {
+        simou3_log("subscribe: invalid stream mask");
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(mBmtx);
+    if (!mRunning.load()) {
+        simou3_log("subscribe: stream is not running");
+        return false;
+    }
+    if (!SendMode(mask)) {
+        mSock.shutdownSock();
+        return false;
+    }
+    if ((mask ^ mSubMask) & kImageMask) {
+        mBuckets.clear();
+    }
+    mTransferMode = mode;
+    mSubMask = mask;
+    m_timeSync.state->m_emptyDeadlineUs = (mask & kImageMask) ? SteadyTimeUs() + kSubscriptionGraceUs : 0;
+    return true;
+}
+
 bool Simou3CameraTransfer::startChunkRecv()
 {
-    if (mRunning.load())
+    if (mRunning.load()) {
         return true;
-    unsigned char msg[8] = { 'M', 'O', 'D', 'E' };
-    const uint32_t wireMode = static_cast<uint32_t>(mTransferMode);
-    memcpy(msg + 4, &wireMode, 4);
-    if (mSock.sendBlock(msg, 8) <= 0) {
-        simou3_log("startChunkRecv: send MODE failed");
+    }
+    if (!SendMode(static_cast<uint32_t>(mTransferMode))) {
         return false;
     }
     mSubMask = static_cast<uint32_t>(mTransferMode);
@@ -246,6 +283,7 @@ void Simou3CameraTransfer::stopChunkRecv()
     {
         std::lock_guard<std::mutex> lk(mBmtx);
         mBuckets.clear();
+        m_timeSync.state->m_emptyDeadlineUs = 0;
         mNewestFc = 0;
     }
     {
@@ -485,6 +523,10 @@ void Simou3CameraTransfer::stashIMU(std::vector<uint8_t>&& buf)
         std::memcpy(&s.timestampUs, p + 16, 8);
     }
 
+    std::lock_guard<std::mutex> streamLock(mBmtx);
+    if (!(mSubMask & TRANSFER_MODE_IMU)) {
+        return;
+    }
     std::lock_guard<std::mutex> timeLock(m_timeSync.state->m_mutex);
     const int64_t offset = m_timeSync.state->GetOffset();
     s.timestampUs = ShiftTime(s.timestampUs, offset);
@@ -546,11 +588,22 @@ bool Simou3CameraTransfer::frameComplete(const MovesenseFrame& f) const
 
 void Simou3CameraTransfer::publish(MovesenseFrame&& f)
 {
-    bool degraded = f.m_degraded;
-    if (degraded) {
+    int64_t& deadline = m_timeSync.state->m_emptyDeadlineUs;
+    if (deadline != 0 && SteadyTimeUs() >= deadline) {
+        deadline = 0;
+        simou3_log("subscribe: empty packet grace period expired");
+    }
+    if (f.m_degraded) {
         mStIncomplete.fetch_add(1);
         if (mDropDegraded.load(std::memory_order_relaxed)) {
-            return;
+            if (deadline == 0) {
+                return;
+            }
+            for (const auto& plane : f.m_planes) {
+                if (plane.degraded() && plane.status != 2) {
+                    return;
+                }
+            }
         }
     }
 
@@ -567,6 +620,9 @@ void Simou3CameraTransfer::publish(MovesenseFrame&& f)
     std::lock_guard<std::mutex> lk(mSlotMtx);
     if (mRequireKnownExposure && f.exposurePhase() == DualExposurePhase::Unknown) {
         return;
+    }
+    if (!f.m_degraded) {
+        deadline = 0;
     }
     if (mSlotFull.load(std::memory_order_relaxed))
         mStOverwrite.fetch_add(1);
@@ -593,6 +649,9 @@ void Simou3CameraTransfer::setDropDegradedFrame(bool onoff)
 void Simou3CameraTransfer::stashChunk(const Simou3ChunkHdr& c, std::vector<uint8_t>&& buf)
 {
     std::lock_guard<std::mutex> lk(mBmtx);
+    if (c.label >= 32 || !(mSubMask & (1u << c.label))) {
+        return;
+    }
     if (c.fc > mNewestFc) {
         mNewestFc = c.fc;
     }
@@ -602,6 +661,12 @@ void Simou3CameraTransfer::stashChunk(const Simou3ChunkHdr& c, std::vector<uint8
         return;
     }
 
+    if (!c.isHead) {
+        const auto bucket = mBuckets.find(c.fc);
+        if (bucket == mBuckets.end() || !bucket->second.m_planes[idx].has) {
+            return;
+        }
+    }
     MovesenseFrame& f = mBuckets[c.fc];
     f.m_frameCnt = c.fc;
     MovesenseFrame::Plane& p = f.m_planes[idx];
