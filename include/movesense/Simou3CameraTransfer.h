@@ -46,6 +46,8 @@ private:
     Simou3Net mSock;
     int mTransferMode;
 
+    bool SendMode(uint32_t mask);
+    bool Subscribe(int mode);
     void recvLoop();
     void stashChunk(const Simou3ChunkHdr& c, std::vector<uint8_t>&& buf);
     void stashIMU(std::vector<uint8_t>&& buf);

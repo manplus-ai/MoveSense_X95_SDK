@@ -114,6 +114,7 @@ int main(void)
 | `ms_x95_camera_is_online(ms_x95_camera_t* camera)`                                                                 | 探测句柄对应的相机地址 | `camera` 相机句柄                                   | `1` 在线，`0` 离线，`<0` 调用失败 |
 | `ms_x95_camera_is_online_at(ms_x95_camera_t* camera, const char* ip)`                                              | 探测指定地址           | `ip` 目标地址                                       | `1` 在线，`0` 离线，`<0` 调用失败 |
 | `ms_x95_camera_open_stream(ms_x95_camera_t* camera, uint32_t mode)`                                                | 打开数据通道           | `mode` 将 `MS_X95_TRANSFER_MODE_*` 掩码按位或组合 | `1` 成功，`<0` 失败 |
+| `ms_x95_camera_subscribe(ms_x95_camera_t* camera, uint32_t mode)` | 在已开流的连接上替换订阅，需要支持热切换的固件。旧固件请继续使用 `ms_x95_camera_open_stream()` | `mode` 为完整订阅掩码。切换时允许空包，首个完整帧到达或满 5 秒后恢复原设置 | `1` 表示指令已发送，`<0` 表示失败 |
 | `ms_x95_camera_close_stream(ms_x95_camera_t* camera)`                                                              | 停止接收并关闭数据通道 | `camera` 相机句柄                                   | `1` 成功，`<0` 失败 |
 | `ms_x95_camera_open_settings(ms_x95_camera_t* camera)` / `ms_x95_camera_close_settings(ms_x95_camera_t* camera)` | 打开或关闭参数通道     | `camera` 相机句柄                                   | `1` 成功，`<0` 失败 |
 

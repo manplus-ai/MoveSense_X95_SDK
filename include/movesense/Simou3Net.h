@@ -35,6 +35,8 @@ public:
     static std::vector<NetworkInterface> enumInterfaces();
 
 private:
+    friend class Simou3CameraTransfer;
+    int SendStream(const void* buf, int len);
     socket_t mSock = (socket_t)-1;
 };
 

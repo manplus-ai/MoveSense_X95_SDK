@@ -296,6 +296,7 @@ MS_X95_API void MS_X95_CALL ms_x95_camera_destroy(ms_x95_camera_t* camera);
 MS_X95_API int MS_X95_CALL ms_x95_camera_is_online(ms_x95_camera_t* camera);
 MS_X95_API int MS_X95_CALL ms_x95_camera_is_online_at(ms_x95_camera_t* camera, const char* ip);
 MS_X95_API int MS_X95_CALL ms_x95_camera_open_stream(ms_x95_camera_t* camera, uint32_t mode);
+MS_X95_API int MS_X95_CALL ms_x95_camera_subscribe(ms_x95_camera_t* camera, uint32_t mode);
 MS_X95_API int MS_X95_CALL ms_x95_camera_close_stream(ms_x95_camera_t* camera);
 MS_X95_API int MS_X95_CALL ms_x95_camera_open_settings(ms_x95_camera_t* camera);
 MS_X95_API int MS_X95_CALL ms_x95_camera_close_settings(ms_x95_camera_t* camera);

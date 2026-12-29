@@ -495,6 +495,16 @@ extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_open_stream(ms_x95_camera_t*
     });
 }
 
+extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_subscribe(ms_x95_camera_t* camera, uint32_t mode)
+{
+    if (!validCamera(camera)) {
+        return fail(MS_X95_ERR_INVALID_HANDLE, "camera handle is null");
+    }
+    return guard([&]() {
+        return camera->impl.subscribe(static_cast<int>(mode));
+    });
+}
+
 extern "C" MS_X95_API int MS_X95_CALL ms_x95_camera_close_stream(ms_x95_camera_t* camera)
 {
     if (!validCamera(camera)) {

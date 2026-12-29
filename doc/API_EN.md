@@ -88,6 +88,7 @@ A **passive P-type unit** has no RGB camera: `setRGB*` has no effect on the hard
 | `isCameraOnline()` | Probe whether the camera is online | none | `true` if online |
 | `isCameraOnline(std::string ip)` | Probe whether the camera at a given address is online | `ip` target address | `true` if online |
 | `openCamera(int mode)` | Open the data stream and start receiving | `mode` subscription mask, OR-ed from the mask macros in `transfer_mode_def.h`, e.g. `TRANSFER_MODE_L_RECTIFIED \| TRANSFER_MODE_DEPTH` (same as `(1u << TRANSFER_MODE_*_BIT)`; the `*_BIT` macros are kept) | `1` on success, `-1` on failure |
+| `subscribe(int mode)` | Replace the subscription on an active stream. Requires firmware with live switching support. Use `openCamera()` for older firmware. | `mode` is the full mask. Empty packets are allowed until the first complete frame or 5 seconds, whichever comes first. The user setting then applies. | `1` if sent, `-1` on failure |
 | `closeCamera()` | Close the data stream | none | `1` on success |
 | `openCameraSettings()` | Open the control channel (port 5002) | none | `1` on success, `-1` on failure |
 | `closeCameraSettings()` | Close the control channel | none | `0` on success |
